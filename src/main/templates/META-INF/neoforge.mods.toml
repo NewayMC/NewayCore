@@ -28,7 +28,7 @@ side = "BOTH"
 
 [[dependencies."${mod_id}"]]
 modId = "tacz"
-type = "required"
+type = "optional"
 versionRange = "${taczVersion}"
 ordering = "NONE"
 side = "BOTH"

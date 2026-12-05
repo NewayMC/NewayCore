@@ -11,7 +11,6 @@
 - `worlds` - датаген для измерений + их загрузчик
 
 ## Использование
-Может отдельно потребоваться [TaCZ 1.21.1 NeoForge Port](https://github.com/MUKSC/TACZ-1.21.1)
 ```groovy
 repositories {
     mavenCentral()
@@ -19,9 +18,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.NewayMC:NewayCore:26.5.4'
+    implementation 'com.github.NewayMC:NewayCore:5.5.1'
 }
 ```
 
 ## Лицензия
-Apache 2.0 License
+Apache-2.0 License

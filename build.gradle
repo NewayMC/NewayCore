@@ -91,18 +91,18 @@ repositories {
 }
 
 dependencies {
-    implementation "curse.maven:tacz-1353462:8387838"
+    implementation "curse.maven:tacz-1028108:9623169"
 
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
     testCompileOnly("org.projectlombok:lombok:1.18.46")
     testAnnotationProcessor("org.projectlombok:lombok:1.18.46")
 
-    implementation('com.github.luben:zstd-jni:1.5.7-15')
-    additionalRuntimeClasspath('com.github.luben:zstd-jni:1.5.7-15')
+    implementation('com.github.luben:zstd-jni:1.6.0-1')
+    additionalRuntimeClasspath('com.github.luben:zstd-jni:1.6.0-1')
     jarJar(implementation('com.github.luben:zstd-jni')) {
         version {
-            prefer '1.5.7-15'
+            prefer '1.6.0-1' // 1.5.7-15
         }
     }
 
