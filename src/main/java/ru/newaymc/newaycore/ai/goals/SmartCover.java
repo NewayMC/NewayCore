@@ -7,7 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
-import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
@@ -20,14 +20,12 @@ import ru.newaymc.newaycore.ai.memory.Memory;
 import ru.newaymc.newaycore.ai.utils.State;
 import ru.newaymc.newaycore.ai.utils.Order;
 
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public class SmartCover extends Goal {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/SmartCover");
     private static final boolean debug = false;
+    private boolean forceBlock = false;
 
     private List<Cover> covers = new ArrayList<>();
 
@@ -36,20 +34,12 @@ public class SmartCover extends Goal {
     private static final double SAFETY_MODIFIER = 0.4;
     private static final double DISTANCE_MODIFIER = 0.5;
 
-    private final LevelAccessor world;
-    private final double x;
-    private final double y;
-    private final  double z;
     private final AbstractShooter shooter;
     private Vec3 targetPos;
 
     private static final TagKey<Block> TERRAIN = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NewaycoreMod.MODID, "terrain"));
 
-    public SmartCover(AbstractShooter mob, Vec3 pos) {
-        world = mob.level();
-        x = pos.x();
-        y = pos.y();
-        z = pos.z();
+    public SmartCover(AbstractShooter mob) {
         shooter = mob;
         this.setFlags(EnumSet.of(Flag.MOVE));
     }
@@ -65,10 +55,9 @@ public class SmartCover extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        if (shooter.getMemory().getState() != State.CALM && shooter.getHealth() <= 50 || shooter.getMemory().getCurrentOrder() == Order.DEFEND) {
+        if ((shooter.getMemory().getState() != State.CALM && shooter.getHealth() <= 50) || shooter.getMemory().getCurrentOrder() == Order.DEFEND) {
             return true;
         } else {
-            stop();
             return false;
         }
     }
@@ -76,18 +65,21 @@ public class SmartCover extends Goal {
     @Override
     public void tick() {
         targetPos = shooter.getMemory().getLastTargetPos();
-        Cover bestCover = findBestCover();
+
+        Cover bestCover = null;
+        if (!forceBlock) bestCover = findBestCover();
 
         if (bestCover != null) {
-            shooter.getMemory().setCoverStatus(true);
+            forceBlock = true;
+            shooter.getMemory().setInCover(true);
             PathNavigation nav = shooter.getNavigation();
-            double dist = bestCover.getDistance();
+            double dist = bestCover.distance();
             if (dist <= 0.05) {
-                shooter.setPos(bestCover.getVec3());
+                shooter.setPos(bestCover.vec3());
                 shooter.getMemory().setCurrentCover(bestCover);
                 shooter.getMemory().setAllowAttack(true);
             } else {
-                nav.moveTo(bestCover.getVec3().x(), bestCover.getVec3().y(), bestCover.getVec3().z(), 1.1);
+                nav.moveTo(bestCover.vec3().x(), bestCover.vec3().y(), bestCover.vec3().z(), 1.1);
             }
         } else {
             stop();
@@ -100,7 +92,7 @@ public class SmartCover extends Goal {
 
         shooter.getMemory().setAllowAttack(true);
         shooter.getMemory().setCurrentCover(null);
-        shooter.getMemory().setCoverStatus(false);
+        shooter.getMemory().setInCover(false);
     }
 
     private void debug() {
@@ -117,6 +109,11 @@ public class SmartCover extends Goal {
         List<Cover> possibleCovers = new ArrayList<>();
         Vec3 coverPos;
 
+        Level world = shooter.level();
+        double x = shooter.getX();
+        double y = shooter.getY();
+        double z = shooter.getZ();
+
         double searchDiameter = MAX_SEARCH_RADIUS + MAX_SEARCH_RADIUS + 1;
         double sX;
         double sZ;
@@ -127,10 +124,10 @@ public class SmartCover extends Goal {
             for (int index1 = 0; index1 < searchDiameter; index1++) {
                 if (!(world.getBlockState(BlockPos.containing(x + sX, y, z + sZ))).is(TERRAIN)) {
                     Direction direction = shooter.getDirection();
-                    coverPos = foundDirection(new Vec3(x + sX, y, z + sZ), direction);
-                    while (!world.getBlockState(BlockPos.containing(coverPos)).canOcclude()) {
+                    do {
                         coverPos = foundDirection(new Vec3(x + sX, y, z + sZ), direction);
-                    }
+                    } while (!world.getBlockState(BlockPos.containing(coverPos)).canOcclude());
+
                     possibleCovers.add(new Cover(coverPos, shooter.distanceToSqr(coverPos)));
                 }
                 sZ = sZ + 1;
@@ -147,14 +144,14 @@ public class SmartCover extends Goal {
         if (covers.isEmpty()) {
             return null;
         }
-        double bestScore = -Double.MAX_VALUE;
-        Cover bestCover = null;
 
-        checkCoverBlock();
+        Map<Cover, Double> possibleCoverScore = new HashMap<>();
+
+        collectBlockedCovers();
         for (Cover cover : covers) {
-            double dist = cover.getDistance();
+            double dist = cover.distance();
             double safety = evaluateSafety(cover);
-            double coverDistToTarget = cover.getVec3().distanceTo(targetPos);
+            double coverDistToTarget = cover.vec3().distanceTo(targetPos);
 
             double total = (DISTANCE_MODIFIER * dist) + (SAFETY_MODIFIER * safety);
 
@@ -170,18 +167,14 @@ public class SmartCover extends Goal {
                 total *= 1.2;
             }
 
-            cover.setScore(total);
-
-            if (total > bestScore) {
-                bestScore = total;
-                bestCover = cover;
-            }
+            possibleCoverScore.put(cover, total);
         }
-        return bestCover;
+
+        return possibleCoverScore.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElseThrow();
     }
 
     private double evaluateSafety(Cover cover) {
-        double distToTarget = cover.getVec3().distanceTo(targetPos);
+        double distToTarget = cover.vec3().distanceTo(targetPos);
         double distFactor = Math.min(1.0, distToTarget / 10.0);
 
         if (distToTarget < 3) {
@@ -206,11 +199,11 @@ public class SmartCover extends Goal {
         return vec3;
     }
 
-    private void checkCoverBlock() {
+    private void collectBlockedCovers() {
         Map<AbstractShooter, Cover> blocked = shooter.getMemory().getBlockedCovers();
         for (AbstractShooter teammate : shooter.getMemory().getTeammates()) {
             Memory memory = teammate.getMemory();
-            if (memory.isCoverStatus()) {
+            if (memory.isInCover()) {
                 blocked.putIfAbsent(teammate, memory.getCurrentCover());
             }
         }

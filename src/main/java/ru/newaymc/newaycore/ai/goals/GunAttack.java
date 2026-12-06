@@ -20,13 +20,18 @@ import ru.newaymc.newaycore.ai.utils.State;
 
 import java.util.EnumSet;
 
+/**
+ * Known issue
+ * @apiNote Be rewrote soon
+ */
+@Deprecated
 public class GunAttack extends Goal {
     private final AbstractShooter mob;
     private LivingEntity target;
 
     private final IGunOperator operator;
-    private final ItemStack gunStack;
     private final IGun iGun;
+    private ItemStack gunStack;
 
     private final float MAX_SHOOT_DISTANCE_SQR;
     private final float BASE_SPREAD_DEGREES;
@@ -127,6 +132,10 @@ public class GunAttack extends Goal {
 
     @Override
     public void tick() {
+        if (!gunStack.equals(mob.getMainHandItem())) {
+            gunStack = mob.getMainHandItem();
+        }
+
         if (this.attackDelay > 0) {
             this.attackDelay--;
 

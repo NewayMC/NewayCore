@@ -1,14 +1,11 @@
 package ru.newaymc.newaycore.ai.entity;
 
 import lombok.Getter;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -24,6 +21,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -39,7 +37,6 @@ import ru.newaymc.newaycore.ai.utils.Order;
 import ru.newaymc.newaycore.ai.utils.TeamRole;
 
 import java.util.List;
-import java.util.Objects;
 
 public abstract class AbstractShooter extends Monster {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/AbstractShooter");
@@ -87,7 +84,10 @@ public abstract class AbstractShooter extends Monster {
             }
         }
 
-        if (memory.getCommander() != null && !memory.getCommander().isAlive()) memory.setCurrentOrder(Order.RETREAT);
+        if (memory.getCommander() != null && !memory.getCommander().isAlive()) {
+            memory.setCommander(null);
+            memory.setCurrentOrder(Order.RETREAT);
+        }
     }
 
     protected void battle() {
@@ -95,7 +95,6 @@ public abstract class AbstractShooter extends Monster {
         if (target == null) {
             return;
         }
-        //LOGGER.debug("State: BATTLE");
 
         memory.setState(State.BATTLE);
         memory.setTarget(target);
@@ -103,20 +102,19 @@ public abstract class AbstractShooter extends Monster {
 
         if (!memory.getTarget().isAlive()) {
             memory.setState(State.CALM);
+
+            calm();
         }
     }
 
     protected void alerted() {
         memory.setState(State.ALERTED);
-        //LOGGER.debug("State: ALERTED");
 
-        Vec3 currentPos = this.position();
         if (memory.getLastTargetPos() != null) {
             Vec3 targetPos = memory.getLastTargetPos();
             nav.moveTo(targetPos.x(), targetPos.y(), targetPos.z(), 1.2);
             if (this.distanceToSqr(targetPos) <= 1) {
                 memory.setLastTargetPos(null);
-                nav.moveTo(currentPos.x(), currentPos.y(), currentPos.z(), 1);
 
                 if (memory.getCommander() == null) {
                     memory.setAllowPatrol(true);
@@ -136,7 +134,6 @@ public abstract class AbstractShooter extends Monster {
     }
 
     protected void calm() {
-        //LOGGER.debug("State: CALM");
 
         memory.setTarget(null);
         memory.setAllowPatrol(false);
@@ -159,20 +156,20 @@ public abstract class AbstractShooter extends Monster {
         for (AbstractShooter shooter : memory.getTeammates()) {
             if (shooter.getMemory().getRole() == TeamRole.COMMANDER) {
                 memory.setCommander(shooter);
-                shooter.getMemory().getSquadmates().add(this);
+                //shooter.getMemory().getSquadmates().add(this);
                 break;
             }
         }
     }
 
-    /**
+    /*
      * [WIP] Main logic method for squadron commander
-     */
+     *
     protected void commander() {
         if (memory.getRole() != TeamRole.COMMANDER) {
             return;
         }
-    }
+    }*/
 
     @SafeVarargs
     public final void setTargets(Class<? extends LivingEntity>... classes) {
@@ -188,7 +185,13 @@ public abstract class AbstractShooter extends Monster {
     @Override
     protected void registerGoals() {
         super.registerGoals();
-        this.goalSelector.addGoal(2, new SmartCover(this, this.position()));
+        if (!ModList.get().isLoaded("tacz")) {
+            return;
+        }
+
+        this.goalSelector.addGoal(0, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10 , 15));
+
+        this.goalSelector.addGoal(2, new SmartCover(this));
         this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1.1, 20){
             @Override
             public boolean canUse() {
@@ -206,8 +209,19 @@ public abstract class AbstractShooter extends Monster {
     @Override
     @SuppressWarnings("deprecation")
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_21434_, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_) {
+        setNoAi(true);
+        if (!ModList.get().isLoaded("tacz")) {
+            LOGGER.fatal("TaCZ 1.2.0 is not installed. This function is disabled");
+
+            this.level().getServer().getPlayerList().broadcastSystemMessage(Component.literal("[WARNING] TaCZ 1.2.0 not installed. This function is disabled").withColor(0xff9900), false);
+            this.discard();
+
+            return super.finalizeSpawn(p_21434_, p_21435_, p_21436_, p_21437_);
+        } else {
+            setNoAi(false);
+        }
+
         GunSetup.setGun(this, equipGun());
-        this.goalSelector.addGoal(1, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10 , 15));
 
         if (memory.getRole() == TeamRole.COMMANDER) {
             AttributeModifier maxHealthM = new AttributeModifier(ResourceLocation.fromNamespaceAndPath(NewaycoreMod.MODID, "commander_health"), this.getMaxHealth() * 1.5f - this.getMaxHealth(), AttributeModifier.Operation.ADD_VALUE);
@@ -217,16 +231,6 @@ public abstract class AbstractShooter extends Monster {
             }
         }
         return super.finalizeSpawn(p_21434_, p_21435_, p_21436_, p_21437_);
-    }
-
-    @Override
-    protected @NotNull SoundEvent getHurtSound(DamageSource ds) {
-        return Objects.requireNonNull(BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse("entity.generic.death")));
-    }
-
-    @Override
-    protected @NotNull SoundEvent getDeathSound() {
-        return Objects.requireNonNull(BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse("entity.generic.hurt")));
     }
 
     @Override
@@ -250,9 +254,7 @@ public abstract class AbstractShooter extends Monster {
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
         if (distanceToClosestPlayer > 64) {
             setNoAi(true);
-            if (memory.getCurrentOrder() == Order.RETREAT) {
-                this.discard();
-            }
+            return memory.getCurrentOrder() == Order.RETREAT;
         } else {
             setNoAi(false);
         }

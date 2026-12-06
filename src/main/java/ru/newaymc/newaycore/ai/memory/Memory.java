@@ -27,15 +27,15 @@ public class Memory {
     // -- Covers --
     private Cover currentCover = null;
     private Map<AbstractShooter, Cover> blockedCovers = new HashMap<>();
-    private boolean coverStatus = false;
+    private boolean inCover = false;
     // -- Target --
     private LivingEntity target = null;
     private Vec3 lastTargetPos = null;
     // -- Team --
     private TeamRole role = TeamRole.STANDARD;
     private AbstractShooter commander = null;
-    private List<AbstractShooter> teammates = null;
-    private List<AbstractShooter> squadmates = new ArrayList<>(); // Only for COMMANDER
+    private List<AbstractShooter> teammates = List.of();
+    //private List<AbstractShooter> squadmates = new ArrayList<>(); // Only for COMMANDER
 
     public Memory(AbstractShooter shooter) {
         this.shooter = shooter;
