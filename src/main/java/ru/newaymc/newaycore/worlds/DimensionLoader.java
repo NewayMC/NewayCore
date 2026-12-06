@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.apache.commons.io.FileUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -33,23 +34,16 @@ public class DimensionLoader {
     @Getter
     private static File currentWorld;
     private static MinecraftServer SERVER;
-    //private static boolean firstStartup;
 
     @SubscribeEvent
     public static void onServerStartup(ServerStartedEvent event) {
         SERVER = event.getServer();
         currentWorld = event.getServer().getWorldPath(LevelResource.ROOT).toFile().getParentFile();
+    }
 
-        /*File worldFile = new File(NewaycoreMod.MOD_DIR + "/saves/data/", File.separator + currentWorld.getName());
-        if (!worldFile.exists()) {
-            try {
-                worldFile.createNewFile();
-            } catch (IOException e) {
-                LOGGER.error(e);
-            }
-        } else {
-            firstStartup = true;
-        }*/
+    @SubscribeEvent
+    public static void onServerShutdown(ServerStoppedEvent event) {
+        SERVER = null;
     }
 
     public static void teleportToWorld(Player player,Vec3 pos, ResourceLocation target, boolean autoLoad ) {
@@ -62,7 +56,12 @@ public class DimensionLoader {
 
             ServerPlayer serverPlayer = (ServerPlayer) player;
             ServerLevel load = player.getServer().getLevel(WorldRegister.findDimension(NewaycoreMod.MODID, "load").get().getLevelKey());
-            ServerLevel targetLevel = player.getServer().getLevel(WorldRegister.findDimension(target).get().getLevelKey());
+
+            Optional<WorldTemplate> targetLevelTemplate = WorldRegister.findDimension(target);
+            ServerLevel targetLevel = null;
+
+            if (targetLevelTemplate.isPresent()) targetLevel = player.getServer().getLevel(targetLevelTemplate.get().getLevelKey());
+            if (targetLevel == null) return;
 
             if (autoLoad) {
                 serverPlayer.teleportTo(load, pos.x(), pos.y(), pos.z(), serverPlayer.getXRot(), serverPlayer.getYRot());
@@ -79,13 +78,7 @@ public class DimensionLoader {
         }
     }
 
-    /**
-     * Test compression result:
-     * <br>
-     * From 914 mb to 680 mb ( .mca files )
-     * @param dimension
-     */
-    public static void prepareDimension(ResourceLocation dimension) {
+    public static void archiveDimension(ResourceLocation dimension) {
         LOGGER.info("Preparing dimension {} ", dimension);
         File mainDir = new File(ZstdFileCompressor.getZstdCompressDir().getPath() + "/" + dimension.getPath());
         if (mainDir.exists()) {
@@ -104,7 +97,7 @@ public class DimensionLoader {
 
                 Files.move(mainDirPath, targetDir, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
-                LOGGER.error("Preparation error: {}", e.toString());
+                LOGGER.error(e);
             }
         } else {
             LOGGER.warn("Directory not found");
@@ -126,7 +119,7 @@ public class DimensionLoader {
             return false;
         }
 
-        File regionDir = new File(mainDir.getPath() + "/regions");
+        File regionDir = new File(mainDir.getPath() + "/region");
         if (regionDir.exists()) {
             LOGGER.error("Dimension {} already loaded", dimension);
             return false;
@@ -149,7 +142,8 @@ public class DimensionLoader {
 
             LOGGER.info("Dimension {} successfully loaded", dimension.toString());
         } catch (IOException e) {
-            LOGGER.error("Loading error: {}", e.toString());
+            LOGGER.error(e);
+            return false;
         }
         return true;
     }

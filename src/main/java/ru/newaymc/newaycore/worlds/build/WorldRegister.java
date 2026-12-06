@@ -14,9 +14,8 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+import java.util.stream.Collectors;
 
 public class WorldRegister {
     private static final List<WorldTemplate> REGISTERED_WORLDS = new ArrayList<>();
@@ -43,6 +42,9 @@ public class WorldRegister {
 
     public static WorldTemplate register(WorldTemplate dimension) {
         REGISTERED_WORLDS.add(dimension);
+
+        Set<WorldTemplate> seen = new HashSet<>();
+        REGISTERED_WORLDS.removeIf(seen::add);
         return dimension;
     }
 
