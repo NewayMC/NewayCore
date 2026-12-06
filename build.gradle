@@ -91,7 +91,7 @@ repositories {
 }
 
 dependencies {
-    implementation "curse.maven:tacz-1028108:9623169"
+    compileOnly("curse.maven:tacz-1028108:9623169")
 
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
