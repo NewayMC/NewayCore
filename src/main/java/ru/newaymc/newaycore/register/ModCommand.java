@@ -53,7 +53,7 @@ public class ModCommand {
                 context.getSource().sendFailure(Component.literal("Dimension not found"));
                 return 0;
             }
-            DimensionLoader.prepareDimension(worldTemplate.get().getDimensionId());
+            DimensionLoader.archiveDimension(worldTemplate.get().getDimensionId());
 
             context.getSource().sendSuccess(() -> Component.literal("Prepare completed"), false);
             return 1;
@@ -89,9 +89,9 @@ public class ModCommand {
                 context.getSource().sendFailure(Component.literal("Dimension not found"));
                 return 0;
             }
-            DimensionLoader.teleportToWorld(player, pos, worldTemplate.get().getDimensionId(), false);
+            DimensionLoader.teleportToWorld(player, pos, worldTemplate.get().getDimensionId(), autoLoad);
 
-            context.getSource().sendSuccess(() -> Component.literal("Teleportation."), autoLoad);
+            context.getSource().sendSuccess(() -> Component.literal("Teleportation"), false);
             return 1;
         }
     }
