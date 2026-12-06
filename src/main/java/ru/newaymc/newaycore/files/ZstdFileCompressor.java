@@ -263,7 +263,7 @@ public class ZstdFileCompressor {
         return dictionary;
     }
 
-    public static byte[] trainDictionaryFromFolder(File folder, int dictionarySize) throws IOException {
+    public static byte[] trainDictionaryFromFolder(File folder, int dictionarySize) {
         if (!folder.isDirectory()) {
             throw new IllegalArgumentException("Not a folder: " + folder.getAbsolutePath());
         }
@@ -348,7 +348,7 @@ public class ZstdFileCompressor {
 
         if (inputFile.length() < MIN_COMPRESS_SIZE) {
             LOGGER.info("File too small ({} bytes), copying uncompressed: {}", inputFile.length(), inputFile.getName());
-            Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
             if (deleteOriginal && inputFile.delete()) {
                 LOGGER.debug("Deleted original file: {}", inputFile.getName());
             }
@@ -415,10 +415,7 @@ public class ZstdFileCompressor {
             long startTime = System.nanoTime();
 
             byte[] compressedData = new byte[(int) (inputFile.length() - 8)];
-            int readBytes = dis.read(compressedData);
-            if (readBytes != compressedData.length) {
-                throw new IOException("Failed to read entire compressed file");
-            }
+            dis.readFully(compressedData);
 
             byte[] decompressedData;
             if (useDictionary) {
