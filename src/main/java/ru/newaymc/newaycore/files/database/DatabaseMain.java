@@ -50,7 +50,7 @@ public class DatabaseMain implements AutoCloseable {
                 pkColumns.add(c.getName().toUpperCase());
             }
 
-            if (i < columns.length - 1){
+            if (i < columns.length - 1) {
                 sql.append(", ");
             }
         }

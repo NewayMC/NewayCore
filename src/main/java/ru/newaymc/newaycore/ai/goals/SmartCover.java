@@ -25,19 +25,15 @@ import java.util.*;
 public class SmartCover extends Goal {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/SmartCover");
     private static final boolean debug = false;
-    private boolean forceBlock = false;
-
-    private List<Cover> covers = new ArrayList<>();
-
     private static final double MAX_SEARCH_RADIUS = 16;
     private static final double MIN_ENEMY_DISTANCE = 5;
     private static final double SAFETY_MODIFIER = 0.4;
     private static final double DISTANCE_MODIFIER = 0.5;
-
-    private final AbstractShooter shooter;
-    private Vec3 targetPos;
-
     private static final TagKey<Block> TERRAIN = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NewaycoreMod.MODID, "terrain"));
+    private final AbstractShooter shooter;
+    private boolean forceBlock = false;
+    private List<Cover> covers = new ArrayList<>();
+    private Vec3 targetPos;
 
     public SmartCover(AbstractShooter mob) {
         shooter = mob;
@@ -55,11 +51,7 @@ public class SmartCover extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        if ((shooter.getMemory().getState() != State.CALM && shooter.getHealth() <= 50) || shooter.getMemory().getCurrentOrder() == Order.DEFEND) {
-            return true;
-        } else {
-            return false;
-        }
+        return (shooter.getMemory().getState() != State.CALM && shooter.getHealth() <= 50) || shooter.getMemory().getCurrentOrder() == Order.DEFEND;
     }
 
     @Override

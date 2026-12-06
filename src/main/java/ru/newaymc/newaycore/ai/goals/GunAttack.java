@@ -22,17 +22,15 @@ import java.util.EnumSet;
 
 /**
  * Known issue
+ *
  * @apiNote Be rewrote soon
  */
 @Deprecated
 public class GunAttack extends Goal {
+    private static final int MAX_TICKS_STUCK_ACTION = 100;
     private final AbstractShooter mob;
-    private LivingEntity target;
-
     private final IGunOperator operator;
     private final IGun iGun;
-    private ItemStack gunStack;
-
     private final float MAX_SHOOT_DISTANCE_SQR;
     private final float BASE_SPREAD_DEGREES;
     private final float SPREAD_INCREASE_PER_BLOCK;
@@ -40,22 +38,15 @@ public class GunAttack extends Goal {
     private final int MAX_BURST_SHOTS;
     private final int MIN_BURST_COOLDOWN_TICKS;
     private final int MAX_BURST_COOLDOWN_TICKS;
-    private static final int MAX_TICKS_STUCK_ACTION = 100;
+    private LivingEntity target;
+    private ItemStack gunStack;
     private int ticksWaitingForBusyAction = 0;
     private GunState currentState = GunState.IDLE;
-    private enum GunState {
-        IDLE,
-        BURST_FIRING,
-        BURST_COOLDOWN
-    }
-
     private int burstShotsFired = 0;
     private int currentBurstTarget = 0;
     private int burstCooldownTicks = 0;
-
     private int attackDelay = 0;
     private boolean cachedHasLoS = false;
-
     public GunAttack(AbstractShooter mob, float maxShootDistance, float baseSpread, float spreadIncrease, int minBurst, int maxBurst, int minBurstCooldown, int maxBurstCooldown) {
         this.mob = mob;
         this.operator = IGunOperator.fromLivingEntity(mob);
@@ -349,5 +340,11 @@ public class GunAttack extends Goal {
         HitResult hitResult = level.clip(context);
 
         return hitResult.getType() == HitResult.Type.MISS;
+    }
+
+    private enum GunState {
+        IDLE,
+        BURST_FIRING,
+        BURST_COOLDOWN
     }
 }

@@ -46,7 +46,7 @@ public class DimensionLoader {
         SERVER = null;
     }
 
-    public static void teleportToWorld(Player player,Vec3 pos, ResourceLocation target, boolean autoLoad ) {
+    public static void teleportToWorld(Player player, Vec3 pos, ResourceLocation target, boolean autoLoad) {
         Level level = player.level();
         if (!level.isClientSide) {
 
@@ -60,7 +60,9 @@ public class DimensionLoader {
             Optional<WorldTemplate> targetLevelTemplate = WorldRegister.findDimension(target);
             ServerLevel targetLevel = null;
 
-            if (targetLevelTemplate.isPresent()) targetLevel = player.getServer().getLevel(targetLevelTemplate.get().getLevelKey());
+            if (targetLevelTemplate.isPresent())
+                targetLevel = player.getServer().getLevel(targetLevelTemplate.get().getLevelKey());
+
             if (targetLevel == null) return;
 
             if (autoLoad) {

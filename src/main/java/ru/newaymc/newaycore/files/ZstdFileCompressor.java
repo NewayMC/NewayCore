@@ -20,6 +20,7 @@ public class ZstdFileCompressor {
     private static final int MAGIC_NUMBER = 0x5A535444;
 
     private static final int MIN_COMPRESS_SIZE = 1024; // 1 KB
+
     private final ZstdDictCompress compressDict;
     private final ZstdDictDecompress decompressDict;
     private final boolean useDictionary;
@@ -126,7 +127,7 @@ public class ZstdFileCompressor {
     // ======================== BATCH OPERATIONS ========================
 
     @Deprecated(forRemoval = true)
-    public void compressFolder(File folder, boolean recursive, boolean deleteOriginal) throws IOException {
+    public void compressFolder(File folder, boolean recursive, boolean deleteOriginal) {
         if (!folder.isDirectory()) {
             throw new IllegalArgumentException("Not a folder: " + folder.getAbsolutePath());
         }

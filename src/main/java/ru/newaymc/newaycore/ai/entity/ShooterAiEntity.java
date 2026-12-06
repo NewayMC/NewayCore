@@ -12,17 +12,11 @@ import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
  */
 public class ShooterAiEntity extends AbstractShooter {
 
-    public ShooterAiEntity(EntityType<? extends ShooterAiEntity>  type, Level world) {
+    public ShooterAiEntity(EntityType<? extends ShooterAiEntity> type, Level world) {
         super(type, world);
         xpReward = 3;
         setPersistenceRequired();
         refreshDimensions();
-    }
-
-    @Override
-    protected void registerGoals() {
-        super.registerGoals();
-        setTargets(Player.class);
     }
 
     public static void init(RegisterSpawnPlacementsEvent event) {
@@ -38,5 +32,11 @@ public class ShooterAiEntity extends AbstractShooter {
         builder = builder.add(Attributes.FOLLOW_RANGE, 32);
         builder = builder.add(Attributes.KNOCKBACK_RESISTANCE, 0.2);
         return builder;
+    }
+
+    @Override
+    protected void registerGoals() {
+        super.registerGoals();
+        setTargets(Player.class);
     }
 }

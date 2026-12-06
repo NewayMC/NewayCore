@@ -71,7 +71,7 @@ public abstract class AbstractShooter extends Monster {
 
         if (this.getTarget() != null) {
             battle();
-        } else if (memory.getState() == State.BATTLE &&  this.getTarget() == null) {
+        } else if (memory.getState() == State.BATTLE && this.getTarget() == null) {
             alerted();
         }
 
@@ -189,10 +189,10 @@ public abstract class AbstractShooter extends Monster {
             return;
         }
 
-        this.goalSelector.addGoal(0, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10 , 15));
+        this.goalSelector.addGoal(0, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10, 15));
 
         this.goalSelector.addGoal(2, new SmartCover(this));
-        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1.1, 20){
+        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1.1, 20) {
             @Override
             public boolean canUse() {
                 if (!memory.isAllowPatrol() || memory.getCurrentOrder() != Order.SEEK) {
