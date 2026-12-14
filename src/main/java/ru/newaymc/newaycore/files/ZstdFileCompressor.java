@@ -18,8 +18,8 @@ public class ZstdFileCompressor {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/ZstdFileCompressor");
 
     private static final int MAGIC_NUMBER = 0x5A535444;
-
     private static final int MIN_COMPRESS_SIZE = 1024; // 1 KB
+    private static final long MAX_DECOMPRESSED_SIZE = (long) 1024 * 1024 * 1024;
 
     private final ZstdDictCompress compressDict;
     private final ZstdDictDecompress decompressDict;
@@ -339,6 +339,7 @@ public class ZstdFileCompressor {
         if (!inputFile.exists()) {
             throw new FileNotFoundException("File not found: " + inputFile.getAbsolutePath());
         }
+
         if (inputFile.isDirectory()) {
             throw new IllegalArgumentException("Input is a directory, not a file: " + inputFile.getAbsolutePath());
         }
@@ -349,7 +350,7 @@ public class ZstdFileCompressor {
 
         if (inputFile.length() < MIN_COMPRESS_SIZE) {
             LOGGER.info("File too small ({} bytes), copying uncompressed: {}", inputFile.length(), inputFile.getName());
-            Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             if (deleteOriginal && inputFile.delete()) {
                 LOGGER.debug("Deleted original file: {}", inputFile.getName());
             }
@@ -396,43 +397,42 @@ public class ZstdFileCompressor {
             throw new FileNotFoundException("File not found: " + inputFile.getAbsolutePath());
         }
 
+        if (inputFile.length() < 4) {
+            return Files.readAllBytes(inputFile.toPath());
+        }
+
         try (DataInputStream dis = new DataInputStream(new FileInputStream(inputFile))) {
             int magic = dis.readInt();
-
             if (magic != MAGIC_NUMBER) {
-                LOGGER.info("File is uncompressed, reading directly: " + inputFile.getName());
-
-                try (FileInputStream fis = new FileInputStream(inputFile)) {
-                    return fis.readAllBytes();
-                }
+                dis.close();
+                return Files.readAllBytes(inputFile.toPath());
             }
 
-            int decompressedSize = dis.readInt();
-            if (decompressedSize <= 0) {
-                throw new IllegalArgumentException("Invalid decompressed size: " + decompressedSize);
+            long decompressedSize = Integer.toUnsignedLong(dis.readInt());  // 0..4GB вместо int-overflow
+            if (decompressedSize <= 0 || decompressedSize > MAX_DECOMPRESSED_SIZE) {
+                throw new IOException("Invalid decompressed size: " + decompressedSize + " in " + inputFile);
             }
 
-            LOGGER.info("Decompressing: " + inputFile.getName());
+            long payloadLen = inputFile.length() - 8;
+            if (payloadLen <= 0 || payloadLen > Integer.MAX_VALUE) {
+                throw new IOException("Invalid compressed payload length: " + payloadLen);
+            }
+
+            LOGGER.debug("Decompressing: " + inputFile.getName());
             long startTime = System.nanoTime();
 
-            byte[] compressedData = new byte[(int) (inputFile.length() - 8)];
+            byte[] compressedData = new byte[(int) payloadLen];
             dis.readFully(compressedData);
+            byte[] out = useDictionary ? Zstd.decompress(compressedData, decompressDict, (int) decompressedSize) : Zstd.decompress(compressedData, (int) decompressedSize);
 
-            byte[] decompressedData;
-            if (useDictionary) {
-                decompressedData = Zstd.decompress(compressedData, decompressDict, decompressedSize);
-            } else {
-                decompressedData = Zstd.decompress(compressedData, decompressedSize);
-            }
-
-            if (decompressedData.length != decompressedSize) {
-                throw new IOException("Decompressed size mismatch: " + decompressedData.length + " != " + decompressedSize);
+            if (out.length != decompressedSize) {
+                throw new IOException("Decompressed size mismatch: " + out.length + " != " + decompressedSize);
             }
 
             long duration = (System.nanoTime() - startTime) / 1_000_000;
-            LOGGER.debug("Decompressed " + decompressedData.length + " bytes in " + duration + " ms");
+            LOGGER.debug("Decompressed " + out.length + " bytes in " + duration + " ms");
 
-            return decompressedData;
+            return out;
         }
     }
 }

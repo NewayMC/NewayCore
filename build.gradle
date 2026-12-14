@@ -91,7 +91,8 @@ repositories {
 }
 
 dependencies {
-    compileOnly("curse.maven:tacz-1028108:9623169")
+    //compileOnly("curse.maven:tacz-1028108:9623169")
+    implementation("curse.maven:tacz-1028108:9623169")
 
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
@@ -112,6 +113,10 @@ dependencies {
         version {
             prefer '2.2.224'
         }
+    }
+
+    jarJar(implementation('com.zaxxer:HikariCP:5.1.0')) {
+        version { prefer '5.1.0' }
     }
 }
 

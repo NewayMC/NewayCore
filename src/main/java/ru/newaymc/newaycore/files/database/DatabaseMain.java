@@ -1,5 +1,7 @@
 package ru.newaymc.newaycore.files.database;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import ru.newaymc.newaycore.NewaycoreMod;
@@ -14,11 +16,18 @@ public class DatabaseMain implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/DatabaseMain");
 
     private final DatabaseConfig config;
-    private final Connection connection;
+    private final HikariDataSource dataSource;
 
-    public DatabaseMain(DatabaseConfig config) throws SQLException {
+    public DatabaseMain(DatabaseConfig config) {
         this.config = config;
-        this.connection = DriverManager.getConnection(config.getJdbcUrl(), config.getUser(), config.getPassword());
+
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(config.getJdbcUrl());
+        cfg.setUsername(config.getUser());
+        cfg.setPassword(config.getPassword());
+        cfg.setMaximumPoolSize(4);
+        this.dataSource = new HikariDataSource(cfg);
+
         LOGGER.debug("Connection to database {} successful: {}", config.getName(), config.getJdbcUrl());
     }
 
@@ -46,8 +55,8 @@ public class DatabaseMain implements AutoCloseable {
                 sql.append(" NOT NULL");
             }
 
-            if (c.isPrimaryKey() && !c.isAutoIncrement()) {
-                pkColumns.add(c.getName().toUpperCase());
+            if (c.isPrimaryKey()) {
+                pkColumns.add(ident(c.getName()));
             }
 
             if (i < columns.length - 1) {
@@ -67,7 +76,7 @@ public class DatabaseMain implements AutoCloseable {
 
         sql.append(")");
 
-        try (Statement stmt = connection.createStatement()) {
+        try (Statement stmt = dataSource.getConnection().createStatement()) {
             stmt.execute(sql.toString());
             LOGGER.debug("Table '{}' already exists in '{}' database", tableName, config.getName());
         }
@@ -75,7 +84,7 @@ public class DatabaseMain implements AutoCloseable {
 
     public void dropTable(String tableName) throws SQLException {
         String sql = "DROP TABLE IF EXISTS " + tableName.toUpperCase();
-        try (Statement stmt = connection.createStatement()) {
+        try (Statement stmt = dataSource.getConnection().createStatement()) {
             stmt.execute(sql);
             LOGGER.debug("Table '{}' deleted from database '{}'", tableName, config.getName());
         }
@@ -98,14 +107,13 @@ public class DatabaseMain implements AutoCloseable {
         }
         sql.append(cols).append(") VALUES (").append(placeholders).append(")");
 
-        try (PreparedStatement ps = connection.prepareStatement(sql.toString(),
-                Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql.toString(), Statement.RETURN_GENERATED_KEYS)) {
             setParameters(ps, params);
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 if (rs.next()) {
                     long id = rs.getLong(1);
-                    LOGGER.debug("Вставлена строка в '{}', id={}", tableName, id);
+                    LOGGER.debug("Inserted row into '{}', id={}", tableName, id);
                     return id;
                 }
             }
@@ -128,13 +136,13 @@ public class DatabaseMain implements AutoCloseable {
         }
         sql.append(set);
         if (whereClause != null && !whereClause.isBlank()) {
-            sql.append(" WHERE ").append(whereClause.toUpperCase());
+            sql.append(" WHERE ").append(whereClause);
             if (whereParams != null) {
                 Collections.addAll(params, whereParams);
             }
         }
 
-        try (PreparedStatement ps = connection.prepareStatement(sql.toString())) {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql.toString())) {
             setParameters(ps, params);
             int count = ps.executeUpdate();
             return count;
@@ -146,13 +154,13 @@ public class DatabaseMain implements AutoCloseable {
         List<Object> params = new ArrayList<>();
 
         if (whereClause != null && !whereClause.isBlank()) {
-            sql.append(" WHERE ").append(whereClause.toUpperCase());
+            sql.append(" WHERE ").append(whereClause);
             if (whereParams != null) {
                 Collections.addAll(params, whereParams);
             }
         }
 
-        try (PreparedStatement ps = connection.prepareStatement(sql.toString())) {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql.toString())) {
             setParameters(ps, params);
             int count = ps.executeUpdate();
             return count;
@@ -164,14 +172,14 @@ public class DatabaseMain implements AutoCloseable {
         List<Object> params = new ArrayList<>();
 
         if (whereClause != null && !whereClause.isBlank()) {
-            sql.append(" WHERE ").append(whereClause.toUpperCase());
+            sql.append(" WHERE ").append(whereClause);
             if (whereParams != null) {
                 Collections.addAll(params, whereParams);
             }
         }
 
         List<Map<String, Object>> result = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(sql.toString())) {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql.toString())) {
             setParameters(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
                 ResultSetMetaData meta = rs.getMetaData();
@@ -189,34 +197,46 @@ public class DatabaseMain implements AutoCloseable {
         return result;
     }
 
-    public ResultSet executeQuery(String sql, Object... params) throws SQLException {
-        PreparedStatement ps = connection.prepareStatement(sql);
-        setParameters(ps, Arrays.asList(params));
-        return ps.executeQuery();
+    @FunctionalInterface
+    public interface ResultSetMapper<T> { T map(ResultSet rs) throws SQLException; }
+
+    public <T> T query(String sql, ResultSetMapper<T> mapper, Object... params) throws SQLException {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql)) {
+
+            setParameters(ps, Arrays.asList(params));
+            try (ResultSet rs = ps.executeQuery()) {
+                return mapper.map(rs);
+            }
+        }
     }
 
     public int execute(String sql, Object... params) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+        try (PreparedStatement ps = dataSource.getConnection().prepareStatement(sql)) {
             setParameters(ps, Arrays.asList(params));
             return ps.executeUpdate();
         }
     }
 
     public boolean tableExists(String tableName) throws SQLException {
-        try (ResultSet rs = connection.getMetaData().getTables(null, null, tableName.toUpperCase(), null)) {
+        try (ResultSet rs = dataSource.getConnection().getMetaData().getTables(null, null, tableName.toUpperCase(), null)) {
             return rs.next();
         }
     }
 
     @Override
     public void close() {
-        if (connection != null) {
-            try {
-                connection.close();
-                LOGGER.info("Connection with '{}' database is closed", config.getName());
-            } catch (SQLException e) {
-                LOGGER.error("Error with closing '{}' database", config.getName(), e);
+
+        try {
+            if (dataSource.getConnection() != null) {
+                try {
+                    dataSource.getConnection().close();
+                    LOGGER.info("Connection with '{}' database is closed", config.getName());
+                } catch (SQLException e) {
+                    LOGGER.error("Error with closing '{}' database", config.getName(), e);
+                }
             }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -224,5 +244,13 @@ public class DatabaseMain implements AutoCloseable {
         for (int i = 0; i < params.size(); i++) {
             ps.setObject(i + 1, params.get(i));
         }
+    }
+
+    private static String ident(String name) {
+        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new IllegalArgumentException("Invalid SQL identifier: " + name);
+        }
+
+        return name.toUpperCase(Locale.ROOT);
     }
 }
