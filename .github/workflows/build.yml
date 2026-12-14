@@ -2,7 +2,7 @@ name: Build & Deploy
 
 on:
   push:
-    branches: [core]
+    branches: ["core", "v5.6.0/refactor"]
 
 permissions:
   contents: write
