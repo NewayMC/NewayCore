@@ -15,36 +15,31 @@ import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class WorldRegister {
-    private static final List<WorldTemplate> REGISTERED_WORLDS = new ArrayList<>();
-
-    public static Optional<WorldTemplate> findDimension(String name) {
-        return REGISTERED_WORLDS.stream().filter(dim -> dim.getDimensionId().getPath().equals(name)).findFirst();
-    }
+    private static final Map<ResourceLocation, WorldTemplate> REGISTERED_WORLDS = new LinkedHashMap<>();
 
     public static Optional<WorldTemplate> findDimension(ResourceLocation dimensionId) {
-        return REGISTERED_WORLDS.stream().filter(dim -> dim.getDimensionId().equals(dimensionId)).findFirst();
+        return Optional.ofNullable(REGISTERED_WORLDS.get(dimensionId));
     }
 
     public static Optional<WorldTemplate> findDimension(String namespace, String path) {
         return findDimension(ResourceLocation.fromNamespaceAndPath(namespace, path));
     }
 
-    public static WorldTemplate getDimensionOrNull(String name) {
-        return findDimension(name).orElse(null);
+    public static WorldTemplate getWorldTemplate(ResourceLocation dimensionId) {
+        return REGISTERED_WORLDS.get(dimensionId);
     }
 
     public static List<WorldTemplate> getRegisteredDimensions() {
-        return List.copyOf(REGISTERED_WORLDS);
+        return List.copyOf(REGISTERED_WORLDS.values());
     }
 
     public static WorldTemplate register(WorldTemplate dimension) {
-        REGISTERED_WORLDS.add(dimension);
-
-        Set<WorldTemplate> seen = new HashSet<>();
-        REGISTERED_WORLDS.removeIf(seen::add);
+        WorldTemplate prev = REGISTERED_WORLDS.putIfAbsent(dimension.getDimensionId(), dimension);
+        if (prev != null) {
+            throw new IllegalArgumentException("Dimension already registered: " + dimension.getDimensionId());
+        }
         return dimension;
     }
 
@@ -54,13 +49,13 @@ public class WorldRegister {
     }
 
     public static void bootstrapDimensionTypes(BootstrapContext<DimensionType> context) {
-        for (WorldTemplate dimension : REGISTERED_WORLDS) {
+        for (WorldTemplate dimension : REGISTERED_WORLDS.values()) {
             context.register(dimension.getDimensionTypeKey(), createDimensionType(dimension));
         }
     }
 
     public static void bootstrapLevelStems(BootstrapContext<LevelStem> context) {
-        for (WorldTemplate dimension : REGISTERED_WORLDS) {
+        for (WorldTemplate dimension : REGISTERED_WORLDS.values()) {
             context.register(dimension.getLevelStemKey(), createLevelStem(context, dimension));
         }
     }
