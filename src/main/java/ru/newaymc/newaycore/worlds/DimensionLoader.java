@@ -1,6 +1,7 @@
 package ru.newaymc.newaycore.worlds;
 
 import lombok.Getter;
+import net.minecraft.Util;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -26,6 +27,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @EventBusSubscriber
 public class DimensionLoader {
@@ -50,7 +53,7 @@ public class DimensionLoader {
         Level level = player.level();
         if (!level.isClientSide) {
 
-            if (WorldRegister.getDimensionOrNull(target.getPath()) == null) {
+            if (WorldRegister.getWorldTemplate(target) == null) {
                 return;
             }
 
@@ -81,32 +84,41 @@ public class DimensionLoader {
     }
 
     public static void archiveDimension(ResourceLocation dimension) {
-        LOGGER.info("Preparing dimension {} ", dimension);
-        File mainDir = new File(ZstdFileCompressor.getZstdCompressDir().getPath() + "/" + dimension.getPath());
-        if (mainDir.exists()) {
-            try {
-                Path targetDir = Paths.get(NewaycoreMod.MOD_DIR + "/saves/data/" + dimension.getPath());
-                if (Files.exists(targetDir)) {
-                    LOGGER.warn("Directory {} already exists", targetDir.toString());
-                    return;
+        Util.ioPool().execute(() -> {
+            LOGGER.info("Preparing dimension {} ", dimension);
+            File mainDir = new File(ZstdFileCompressor.getZstdCompressDir().getPath() + "/" + dimension.getPath());
+            if (mainDir.exists()) {
+                try {
+                    Path targetDir = Paths.get(NewaycoreMod.MOD_DIR + "/saves/data/" + dimension.getPath());
+                    if (Files.exists(targetDir)) {
+                        LOGGER.warn("Directory {} already exists", targetDir.toString());
+                        return;
+                    }
+
+                    Files.createDirectory(targetDir);
+                    ZstdFileCompressor compressor = new ZstdFileCompressor();
+
+                    Path mainDirPath = mainDir.toPath();
+                    compressor.compressFolderStreaming(mainDir, true, 1024 * 1024, true);
+
+                    Files.move(mainDirPath, targetDir, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    LOGGER.error("Loading error for dimension {}", dimension, e);
                 }
-
-                Files.createDirectory(targetDir);
-                ZstdFileCompressor compressor = new ZstdFileCompressor();
-
-                Path mainDirPath = mainDir.toPath();
-                compressor.compressFolderStreaming(mainDir, true, 1024 * 1024, true);
-
-                Files.move(mainDirPath, targetDir, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                LOGGER.error(e);
+            } else {
+                LOGGER.warn("Directory not found");
             }
-        } else {
-            LOGGER.warn("Directory not found");
-        }
+        });
     }
 
     public static boolean loadDimension(ResourceLocation dimension) {
+        ExecutorService executorService = Util.ioPool();
+
+        if (SERVER == null) {
+            LOGGER.error("Server is not running");
+            return false;
+        }
+
         Optional<WorldTemplate> worldTemplate = WorldRegister.findDimension(dimension);
         if (worldTemplate.isEmpty()) {
             LOGGER.warn("Dimension {} not found", dimension.getPath());
@@ -123,7 +135,7 @@ public class DimensionLoader {
 
         File regionDir = new File(mainDir.getPath() + "/region");
         if (regionDir.exists()) {
-            LOGGER.error("Dimension {} already loaded", dimension);
+            LOGGER.warn("Dimension {} already loaded", dimension);
             return false;
         }
 
@@ -132,21 +144,26 @@ public class DimensionLoader {
             return false;
         }
 
-        try {
-            ZstdFileCompressor compressor = new ZstdFileCompressor();
-            compressor.decompressFolder(mainDir, true);
+        AtomicBoolean executeResult = new AtomicBoolean(false);
+        executorService.execute(() -> {
+            try {
+                ZstdFileCompressor compressor = new ZstdFileCompressor();
+                compressor.decompressFolder(mainDir, true);
 
-            File save = new File(currentWorld.getPath() + "/dimensions/" + dimension.getNamespace() + "/" + dimension.getPath());
+                File save = new File(currentWorld.getPath() + "/dimensions/" + dimension.getNamespace() + "/" + dimension.getPath());
 
-            LOGGER.debug("Copying directory");
-            FileUtils.copyDirectory(mainDir, save);
-            FileUtils.deleteDirectory(mainDir);
+                LOGGER.debug("Copying directory");
+                FileUtils.copyDirectory(mainDir, save);
+                FileUtils.deleteDirectory(mainDir);
 
-            LOGGER.info("Dimension {} successfully loaded", dimension.toString());
-        } catch (IOException e) {
-            LOGGER.error(e);
-            return false;
-        }
-        return true;
+                LOGGER.info("Dimension {} successfully loaded", dimension.toString());
+                executeResult.set(true);
+            } catch (IOException e) {
+                LOGGER.error("Loading error for dimension {}", dimension, e);
+                executeResult.set(false);
+            }
+        });
+
+        return executeResult.get();
     }
 }
