@@ -133,7 +133,8 @@ public class DimensionLoader {
             return false;
         }
 
-        File regionDir = new File(mainDir.getPath() + "/region");
+        File save = new File(currentWorld.getPath() + "/dimensions/" + dimension.getNamespace() + "/" + dimension.getPath());
+        File regionDir = new File(save.getPath() + "/region");
         if (regionDir.exists()) {
             LOGGER.warn("Dimension {} already loaded", dimension);
             return false;
@@ -149,8 +150,6 @@ public class DimensionLoader {
             try {
                 ZstdFileCompressor compressor = new ZstdFileCompressor();
                 compressor.decompressFolder(mainDir, true);
-
-                File save = new File(currentWorld.getPath() + "/dimensions/" + dimension.getNamespace() + "/" + dimension.getPath());
 
                 LOGGER.debug("Copying directory");
                 FileUtils.copyDirectory(mainDir, save);
