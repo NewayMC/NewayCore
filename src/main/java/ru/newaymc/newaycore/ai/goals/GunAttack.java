@@ -24,7 +24,7 @@ public class GunAttack extends Goal {
     private static final int MAX_TICKS_STUCK_ACTION = 100;
 
     private final AbstractShooter mob;
-    private final float maxShootDistanceSqr;      // бывш. MAX_SHOOT_DISTANCE_SQR — camelCase для полей экземпляра
+    private final float maxShootDistanceSqr;
     private final float baseSpreadDegrees;
     private final float spreadIncreasePerBlock;
     private final int minBurstShots;
@@ -32,9 +32,9 @@ public class GunAttack extends Goal {
     private final int minBurstCooldownTicks;
     private final int maxBurstCooldownTicks;
 
-    private IGunOperator operator;                 // лениво
-    private ItemStack gunStack = ItemStack.EMPTY;  // лениво
-    private IGun iGun;                             // лениво, НЕ final
+    private IGunOperator operator;
+    private ItemStack gunStack = ItemStack.EMPTY;
+    private IGun iGun;
 
     private LivingEntity target;
     private int ticksWaitingForBusyAction = 0;
@@ -48,10 +48,11 @@ public class GunAttack extends Goal {
     public GunAttack(AbstractShooter mob, float maxShootDistance, float baseSpread, float spreadIncrease, int minBurst, int maxBurst, int minBurstCooldown, int maxBurstCooldown) {
         this.mob = mob;
         this.operator = IGunOperator.fromLivingEntity(mob);
-        // НИЧЕГО не читаем из руки: registerGoals() вызывается до экипировки
+
         this.maxShootDistanceSqr = maxShootDistance * maxShootDistance;
         this.baseSpreadDegrees = baseSpread;
         this.spreadIncreasePerBlock = spreadIncrease;
+
         this.minBurstShots = minBurst;
         this.maxBurstShots = maxBurst;
         this.minBurstCooldownTicks = minBurstCooldown;
@@ -85,6 +86,7 @@ public class GunAttack extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+
         return this.mob.getTarget() != null && this.mob.getTarget().isAlive() && this.mob.getMainHandItem().getItem() instanceof AbstractGunItem;
     }
 
@@ -137,8 +139,10 @@ public class GunAttack extends Goal {
             if (currentState != GunState.IDLE) {
                 resetGoalStates();
             }
+
             return;
         }
+
         this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
 
         boolean canSeeTargetRoughly = this.mob.getSensing().hasLineOfSight(this.target);
@@ -168,6 +172,7 @@ public class GunAttack extends Goal {
         if ((this.mob.tickCount + this.mob.getId()) % 5 == 0) {
             this.cachedHasLoS = hasLineOfSightToTarget(this.target);
         }
+
         boolean hasClearLoSNow = this.cachedHasLoS;
 
         switch (this.currentState) {
@@ -294,6 +299,7 @@ public class GunAttack extends Goal {
         if (pTarget == null) {
             return false;
         }
+
         Level level = this.mob.level();
         Vec3 mobEyePos = this.mob.getEyePosition();
         Vec3 targetCenterPos = pTarget.getEyePosition();
@@ -310,6 +316,7 @@ public class GunAttack extends Goal {
             gunStack = live;
             iGun = IGun.getIGunOrNull(gunStack);
         }
+
         return iGun != null && gunStack.getItem() instanceof AbstractGunItem;
     }
 

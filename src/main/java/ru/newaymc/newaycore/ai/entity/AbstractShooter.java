@@ -232,8 +232,9 @@ public abstract class AbstractShooter extends Monster {
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_21434_, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_) {
         if (!ModList.get().isLoaded("tacz")) {
             if (NO_TACZ_WARNED.compareAndSet(false, true)) {
-                LOGGER.warn("TaCZ 1.2.0 is not installed — shooter AI is disabled");
+                LOGGER.warn("TaCZ 1.2.0 is not installed - shooter AI is disabled");
             }
+
             this.discard();
             return super.finalizeSpawn(p_21434_, p_21435_, p_21436_, p_21437_);
         }
@@ -259,6 +260,7 @@ public abstract class AbstractShooter extends Monster {
         if (!player.level().isClientSide()) {
             player.displayClientMessage(Component.literal(memory.toString()), false);
         }
+
         return InteractionResult.sidedSuccess(this.level().isClientSide());
     }
 

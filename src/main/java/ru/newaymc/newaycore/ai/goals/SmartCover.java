@@ -36,8 +36,8 @@ public class SmartCover extends Goal {
 
     private final AbstractShooter shooter;
 
-    private Cover chosenCover;
     private int lastScanTick = Integer.MIN_VALUE;
+    private Cover chosenCover;
     private Vec3 targetPos;
 
     public SmartCover(AbstractShooter shooter) {
@@ -49,7 +49,7 @@ public class SmartCover extends Goal {
     public boolean canUse() {
         Memory memory = shooter.getMemory();
 
-        return memory.getState() != State.CALM && memory.getLastTargetPos() != null && needsCover();
+        return memory.getState() != State.CALM && needsCover();
     }
 
     @Override
@@ -59,7 +59,8 @@ public class SmartCover extends Goal {
 
     private boolean needsCover() {
         Memory memory = shooter.getMemory();
-        return shooter.getHealth() <= shooter.getMaxHealth() * 0.5f || memory.getCurrentOrder() == Order.DEFEND;
+
+        return shooter.getHealth() <= shooter.getMaxHealth() * 0.5f || memory.getCurrentOrder() == Order.DEFEND && memory.getLastTargetPos() != null;
     }
 
     @Override
@@ -75,11 +76,12 @@ public class SmartCover extends Goal {
             return;
         }
 
-        if ((chosenCover == null || reached(chosenCover))
-                && shooter.tickCount - lastScanTick >= RESCAN_INTERVAL_TICKS) {
+        if ((chosenCover == null || reached(chosenCover)) && shooter.tickCount - lastScanTick >= RESCAN_INTERVAL_TICKS) {
             lastScanTick = shooter.tickCount;
-            chosenCover = findBestCover();                // может вернуть null — это нормально
+            chosenCover = findBestCover();
+
         }
+
         if (chosenCover == null) {
             return;
         }
@@ -90,7 +92,8 @@ public class SmartCover extends Goal {
         memory.setAllowAttack(true);
 
         if (reached(chosenCover)) {
-            shooter.getNavigation().stop();               // пришли — стоим в укрытии (без setPos-телепортации)
+            shooter.getNavigation().stop();
+
         } else {
             Vec3 v = chosenCover.vec3();
             shooter.getNavigation().moveTo(v.x(), v.y(), v.z(), 1.1);
@@ -99,9 +102,11 @@ public class SmartCover extends Goal {
 
     @Override
     public void stop() {
-        chosenCover = null;                               // ОБЯЗАТЕЛЬНО сбрасываем
+        chosenCover = null;
         shooter.getNavigation().stop();
+
         Memory memory = shooter.getMemory();
+
         memory.setAllowAttack(true);
         memory.setCurrentCover(null);
         memory.setInCover(false);
@@ -119,7 +124,7 @@ public class SmartCover extends Goal {
 
         for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-SEARCH_RADIUS, 0, -SEARCH_RADIUS), origin.offset(SEARCH_RADIUS, 0, SEARCH_RADIUS))) {
             if (!world.hasChunkAt(pos)) {
-                continue;                                 // не догружаем чанки синхронно
+                continue;
             }
 
             if (world.getBlockState(pos).is(TERRAIN)) {
@@ -127,6 +132,7 @@ public class SmartCover extends Goal {
             }
 
             Vec3 candidate = Vec3.atBottomCenterOf(pos);
+
             boolean found = false;
             for (int step = 0; step < MAX_COVER_STEPS; step++) {
                 candidate = stepAwayFromFacing(candidate, facing);
@@ -136,14 +142,18 @@ public class SmartCover extends Goal {
                     break;
                 }
             }
+
             if (found) {
                 possible.add(new Cover(candidate, shooter.distanceToSqr(candidate)));
             }
+
         }
+
         return possible;
     }
 
     private Cover findBestCover() {
+
         List<Cover> covers = findPossibleCovers();
         if (covers.isEmpty()) {
             return null;
@@ -173,14 +183,17 @@ public class SmartCover extends Goal {
                 best = cover;
             }
         }
+
         return best;
     }
 
     private double evaluateSafety(Cover cover) {
+
         double distToTarget = cover.vec3().distanceTo(targetPos);
         if (distToTarget < 3.0) {
             return 0.0;
         }
+
         return 0.7 + 0.3 * Math.min(1.0, distToTarget / 10.0);
     }
 
@@ -192,6 +205,7 @@ public class SmartCover extends Goal {
                 blocked.add(BlockPos.containing(memory.getCurrentCover().vec3()));
             }
         }
+
         return blocked;
     }
 
