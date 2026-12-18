@@ -20,26 +20,23 @@ import ru.newaymc.newaycore.ai.utils.State;
 
 import java.util.EnumSet;
 
-/**
- * Known issue
- *
- * @apiNote Be rewrote soon
- */
-@Deprecated
 public class GunAttack extends Goal {
     private static final int MAX_TICKS_STUCK_ACTION = 100;
+
     private final AbstractShooter mob;
-    private final IGunOperator operator;
-    private final IGun iGun;
-    private final float MAX_SHOOT_DISTANCE_SQR;
-    private final float BASE_SPREAD_DEGREES;
-    private final float SPREAD_INCREASE_PER_BLOCK;
-    private final int MIN_BURST_SHOTS;
-    private final int MAX_BURST_SHOTS;
-    private final int MIN_BURST_COOLDOWN_TICKS;
-    private final int MAX_BURST_COOLDOWN_TICKS;
+    private final float maxShootDistanceSqr;      // бывш. MAX_SHOOT_DISTANCE_SQR — camelCase для полей экземпляра
+    private final float baseSpreadDegrees;
+    private final float spreadIncreasePerBlock;
+    private final int minBurstShots;
+    private final int maxBurstShots;
+    private final int minBurstCooldownTicks;
+    private final int maxBurstCooldownTicks;
+
+    private IGunOperator operator;                 // лениво
+    private ItemStack gunStack = ItemStack.EMPTY;  // лениво
+    private IGun iGun;                             // лениво, НЕ final
+
     private LivingEntity target;
-    private ItemStack gunStack;
     private int ticksWaitingForBusyAction = 0;
     private GunState currentState = GunState.IDLE;
     private int burstShotsFired = 0;
@@ -47,19 +44,18 @@ public class GunAttack extends Goal {
     private int burstCooldownTicks = 0;
     private int attackDelay = 0;
     private boolean cachedHasLoS = false;
+
     public GunAttack(AbstractShooter mob, float maxShootDistance, float baseSpread, float spreadIncrease, int minBurst, int maxBurst, int minBurstCooldown, int maxBurstCooldown) {
         this.mob = mob;
         this.operator = IGunOperator.fromLivingEntity(mob);
-        this.gunStack = this.mob.getMainHandItem();
-        this.iGun = IGun.getIGunOrNull(gunStack);
-
-        this.MAX_SHOOT_DISTANCE_SQR = maxShootDistance * maxShootDistance;
-        this.BASE_SPREAD_DEGREES = baseSpread;
-        this.SPREAD_INCREASE_PER_BLOCK = spreadIncrease;
-        this.MIN_BURST_SHOTS = minBurst;
-        this.MAX_BURST_SHOTS = maxBurst;
-        this.MIN_BURST_COOLDOWN_TICKS = minBurstCooldown;
-        this.MAX_BURST_COOLDOWN_TICKS = maxBurstCooldown;
+        // НИЧЕГО не читаем из руки: registerGoals() вызывается до экипировки
+        this.maxShootDistanceSqr = maxShootDistance * maxShootDistance;
+        this.baseSpreadDegrees = baseSpread;
+        this.spreadIncreasePerBlock = spreadIncrease;
+        this.minBurstShots = minBurst;
+        this.maxBurstShots = maxBurst;
+        this.minBurstCooldownTicks = minBurstCooldown;
+        this.maxBurstCooldownTicks = maxBurstCooldown;
 
         this.setFlags(EnumSet.of(Flag.LOOK));
     }
@@ -80,7 +76,7 @@ public class GunAttack extends Goal {
             return false;
         }
 
-        if (this.mob.distanceToSqr(currentTarget) > this.MAX_SHOOT_DISTANCE_SQR) {
+        if (this.mob.distanceToSqr(currentTarget) > this.maxShootDistanceSqr) {
             return false;
         }
 
@@ -118,13 +114,14 @@ public class GunAttack extends Goal {
         this.currentState = GunState.IDLE;
         this.ticksWaitingForBusyAction = 0;
 
-        operator.aim(false);
+        if (operator != null) operator.aim(false);
     }
 
     @Override
     public void tick() {
-        if (!gunStack.equals(mob.getMainHandItem())) {
-            gunStack = mob.getMainHandItem();
+        if (!refreshGun()) {
+            if (currentState != GunState.IDLE) resetGoalStates();
+            return;
         }
 
         if (this.attackDelay > 0) {
@@ -143,20 +140,6 @@ public class GunAttack extends Goal {
             return;
         }
         this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
-
-        if (!(gunStack.getItem() instanceof AbstractGunItem)) {
-            if (currentState != GunState.IDLE) {
-                resetGoalStates();
-            }
-            return;
-        }
-
-        if (iGun == null) {
-            if (currentState != GunState.IDLE) {
-                resetGoalStates();
-            }
-            return;
-        }
 
         boolean canSeeTargetRoughly = this.mob.getSensing().hasLineOfSight(this.target);
         if (canSeeTargetRoughly) {
@@ -180,7 +163,7 @@ public class GunAttack extends Goal {
         }
 
         double distanceSq = this.mob.distanceToSqr(this.target);
-        boolean inShootRange = distanceSq <= this.MAX_SHOOT_DISTANCE_SQR;
+        boolean inShootRange = distanceSq <= this.maxShootDistanceSqr;
 
         if ((this.mob.tickCount + this.mob.getId()) % 5 == 0) {
             this.cachedHasLoS = hasLineOfSightToTarget(this.target);
@@ -208,31 +191,10 @@ public class GunAttack extends Goal {
         this.ticksWaitingForBusyAction = 0;
     }
 
-    private void handleIdleState(double distanceSq, boolean hasClearLoSNow, boolean isBusyTACZ) {
-        boolean inShootRange = distanceSq <= MAX_SHOOT_DISTANCE_SQR;
-
-        if (!inShootRange || !hasClearLoSNow) {
+    private void handleIdleState(double distanceSq, boolean hasLoS, boolean isBusyTACZ) {
+        if (distanceSq > maxShootDistanceSqr || !hasLoS || isBusyTACZ) {
             return;
         }
-
-        if (isBusyTACZ) {
-            return;
-        }
-
-        if (operator.getSynDrawCoolDown() > 0) {
-            operator.draw(() -> gunStack);
-            return;
-        }
-
-        if (operator.getSynReloadState().getStateType().isReloading()) {
-            return;
-        }
-
-        if (operator.getSynIsBolting()) {
-            operator.bolt();
-            return;
-        }
-
         if (operator.getSynShootCoolDown() <= 0) {
             this.currentState = GunState.BURST_FIRING;
         }
@@ -253,11 +215,11 @@ public class GunAttack extends Goal {
     }
 
     private void handleBurstFiringState(double distanceSq, boolean canSeeTargetRoughly, boolean hasClearLoSNow, boolean isBusyTACZ) {
-        boolean inShootRange = distanceSq <= MAX_SHOOT_DISTANCE_SQR;
+        boolean inShootRange = distanceSq <= maxShootDistanceSqr;
 
         if (!inShootRange || !canSeeTargetRoughly || !hasClearLoSNow) {
             resetGoalStates();
-            this.burstCooldownTicks = this.MIN_BURST_COOLDOWN_TICKS;
+            this.burstCooldownTicks = this.minBurstCooldownTicks;
             return;
         }
 
@@ -268,12 +230,12 @@ public class GunAttack extends Goal {
 
         if (this.currentBurstTarget == 0) {
             RandomSource rand = this.mob.getRandom();
-            this.currentBurstTarget = this.MIN_BURST_SHOTS + rand.nextInt(this.MAX_BURST_SHOTS - this.MIN_BURST_SHOTS + 1);
+            this.currentBurstTarget = this.minBurstShots + rand.nextInt(this.maxBurstShots - this.minBurstShots + 1);
             this.burstShotsFired = 0;
         }
 
         if (this.burstShotsFired >= this.currentBurstTarget) {
-            this.burstCooldownTicks = this.MIN_BURST_COOLDOWN_TICKS + this.mob.getRandom().nextInt(this.MAX_BURST_COOLDOWN_TICKS - this.MIN_BURST_COOLDOWN_TICKS + 1);
+            this.burstCooldownTicks = this.minBurstCooldownTicks + this.mob.getRandom().nextInt(this.maxBurstCooldownTicks - this.minBurstCooldownTicks + 1);
             this.currentState = GunState.BURST_COOLDOWN;
             this.currentBurstTarget = 0;
             this.burstShotsFired = 0;
@@ -298,8 +260,8 @@ public class GunAttack extends Goal {
         float distance = (float) eyePos.distanceTo(targetCenter);
         RandomSource random = this.mob.getRandom();
 
-        float finalPitch = GunSetup.GunUtils.calculateSpread(basePitch, distance, this.BASE_SPREAD_DEGREES, this.SPREAD_INCREASE_PER_BLOCK, random);
-        float finalYaw = GunSetup.GunUtils.calculateSpread(baseYaw, distance, this.BASE_SPREAD_DEGREES, this.SPREAD_INCREASE_PER_BLOCK, random);
+        float finalPitch = GunSetup.GunUtils.calculateSpread(basePitch, distance, this.baseSpreadDegrees, this.spreadIncreasePerBlock, random);
+        float finalYaw = GunSetup.GunUtils.calculateSpread(baseYaw, distance, this.baseSpreadDegrees, this.spreadIncreasePerBlock, random);
 
         operator.aim(true);
         ShootResult shootResult = operator.shoot(() -> finalPitch, () -> finalYaw);
@@ -340,6 +302,15 @@ public class GunAttack extends Goal {
         HitResult hitResult = level.clip(context);
 
         return hitResult.getType() == HitResult.Type.MISS;
+    }
+
+    private boolean refreshGun() {
+        ItemStack live = mob.getMainHandItem();
+        if (!ItemStack.isSameItemSameComponents(live, gunStack)) {
+            gunStack = live;
+            iGun = IGun.getIGunOrNull(gunStack);
+        }
+        return iGun != null && gunStack.getItem() instanceof AbstractGunItem;
     }
 
     private enum GunState {

@@ -37,10 +37,14 @@ import ru.newaymc.newaycore.ai.utils.Order;
 import ru.newaymc.newaycore.ai.utils.TeamRole;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public abstract class AbstractShooter extends Monster {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/AbstractShooter");
     private static final boolean debug = false;
+
+    private static final double FREEZE_DISTANCE_SQR = 64.0 * 64.0;
+    private static final AtomicBoolean NO_TACZ_WARNED = new AtomicBoolean();
 
     @Getter
     private final Memory memory = new Memory(this);
@@ -90,6 +94,24 @@ public abstract class AbstractShooter extends Monster {
         }
     }
 
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide) {
+            return;
+        }
+
+        Player nearest = this.level().getNearestPlayer(this, -1.0);
+        boolean far = (nearest == null) || this.distanceToSqr(nearest) > FREEZE_DISTANCE_SQR;
+        if (far != isNoAi()) {
+            setNoAi(far);
+        }
+
+        if (far && memory.getCurrentOrder() == Order.RETREAT) {
+            this.discard();
+        }
+    }
+
     protected void battle() {
         LivingEntity target = this.getTarget();
         if (target == null) {
@@ -134,7 +156,6 @@ public abstract class AbstractShooter extends Monster {
     }
 
     protected void calm() {
-
         memory.setTarget(null);
         memory.setAllowPatrol(false);
     }
@@ -209,16 +230,12 @@ public abstract class AbstractShooter extends Monster {
     @Override
     @SuppressWarnings("deprecation")
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_21434_, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_) {
-        setNoAi(true);
         if (!ModList.get().isLoaded("tacz")) {
-            LOGGER.fatal("TaCZ 1.2.0 is not installed. This function is disabled");
-
-            this.level().getServer().getPlayerList().broadcastSystemMessage(Component.literal("[WARNING] TaCZ 1.2.0 not installed. This function is disabled").withColor(0xff9900), false);
+            if (NO_TACZ_WARNED.compareAndSet(false, true)) {
+                LOGGER.warn("TaCZ 1.2.0 is not installed — shooter AI is disabled");
+            }
             this.discard();
-
             return super.finalizeSpawn(p_21434_, p_21435_, p_21436_, p_21437_);
-        } else {
-            setNoAi(false);
         }
 
         GunSetup.setGun(this, equipGun());
@@ -247,18 +264,6 @@ public abstract class AbstractShooter extends Monster {
 
     @Override
     public boolean shouldDropLoot() {
-        return false;
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        if (distanceToClosestPlayer > 64) {
-            setNoAi(true);
-            return memory.getCurrentOrder() == Order.RETREAT;
-        } else {
-            setNoAi(false);
-        }
-
         return false;
     }
 }

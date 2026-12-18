@@ -26,7 +26,6 @@ public class Memory {
     private boolean allowPatrol = false;
     // -- Covers --
     private Cover currentCover = null;
-    private Map<AbstractShooter, Cover> blockedCovers = new HashMap<>();
     private boolean inCover = false;
     // -- Target --
     private LivingEntity target = null;
