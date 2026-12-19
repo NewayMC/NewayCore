@@ -19,7 +19,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.NewayMC:NewayCore:5.5.1'
+    implementation 'com.github.NewayMC:NewayCore:5.5.1' // ВНИМАНИЕ! Из-за смены версионирования, актуальные версии начинаются с 5.5.1
 }
 ```
 
