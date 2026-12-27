@@ -134,8 +134,8 @@ public abstract class AbstractShooter extends Monster {
 
         if (memory.getLastTargetPos() != null) {
             Vec3 targetPos = memory.getLastTargetPos();
-            nav.moveTo(targetPos.x(), targetPos.y(), targetPos.z(), 1.2);
-            if (this.distanceToSqr(targetPos) <= 1) {
+
+            if (nav.moveTo(targetPos.x(), targetPos.y(), targetPos.z(), 1.2)) {
                 memory.setLastTargetPos(null);
 
                 if (memory.getCommander() == null) {

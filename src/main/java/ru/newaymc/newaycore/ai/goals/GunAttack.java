@@ -1,9 +1,6 @@
 package ru.newaymc.newaycore.ai.goals;
 
-import com.tacz.guns.api.entity.IGunOperator;
-import com.tacz.guns.api.entity.ShootResult;
-import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.api.item.gun.AbstractGunItem;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,6 +11,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import com.tacz.guns.api.entity.IGunOperator;
+import com.tacz.guns.api.entity.ShootResult;
+import com.tacz.guns.api.item.IGun;
+import com.tacz.guns.api.item.gun.AbstractGunItem;
+import com.tacz.guns.entity.shooter.ShooterDataHolder;
+
 import ru.newaymc.newaycore.ai.GunSetup;
 import ru.newaymc.newaycore.ai.entity.AbstractShooter;
 import ru.newaymc.newaycore.ai.utils.State;
@@ -22,6 +25,8 @@ import java.util.EnumSet;
 
 public class GunAttack extends Goal {
     private static final int MAX_TICKS_STUCK_ACTION = 100;
+
+    private static final int REDRAW_COOLDOWN_TICKS = 20;
 
     private final AbstractShooter mob;
     private final float maxShootDistanceSqr;
@@ -43,11 +48,11 @@ public class GunAttack extends Goal {
     private int currentBurstTarget = 0;
     private int burstCooldownTicks = 0;
     private int attackDelay = 0;
+    private int redrawCooldownTicks = 0;
     private boolean cachedHasLoS = false;
 
     public GunAttack(AbstractShooter mob, float maxShootDistance, float baseSpread, float spreadIncrease, int minBurst, int maxBurst, int minBurstCooldown, int maxBurstCooldown) {
         this.mob = mob;
-        this.operator = IGunOperator.fromLivingEntity(mob);
 
         this.maxShootDistanceSqr = maxShootDistance * maxShootDistance;
         this.baseSpreadDegrees = baseSpread;
@@ -65,7 +70,7 @@ public class GunAttack extends Goal {
     public boolean canUse() {
         LivingEntity currentTarget = this.mob.getTarget();
 
-        if (mob.getMemory().getState() != State.BATTLE) {
+        if (this.mob.getMemory().getState() != State.BATTLE) {
             return false;
         }
 
@@ -86,8 +91,9 @@ public class GunAttack extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+        LivingEntity currentTarget = this.mob.getTarget();
 
-        return this.mob.getTarget() != null && this.mob.getTarget().isAlive() && this.mob.getMainHandItem().getItem() instanceof AbstractGunItem;
+        return currentTarget != null && currentTarget.isAlive() && this.mob.getMainHandItem().getItem() instanceof AbstractGunItem;
     }
 
     @Override
@@ -95,13 +101,12 @@ public class GunAttack extends Goal {
         this.attackDelay = 3 + this.mob.getRandom().nextInt(5);
         this.target = this.mob.getTarget();
 
-        this.burstShotsFired = 0;
-        this.currentBurstTarget = 0;
-        this.burstCooldownTicks = 0;
-        this.currentState = GunState.IDLE;
-        this.ticksWaitingForBusyAction = 0;
+        resetGoalStates();
+        this.redrawCooldownTicks = 0;
 
-        operator.aim(true);
+        ensureGunDrawn();
+        operator().aim(true);
+
         if (this.target != null) {
             this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
         }
@@ -110,33 +115,38 @@ public class GunAttack extends Goal {
     @Override
     public void stop() {
         this.target = null;
-        this.burstShotsFired = 0;
-        this.currentBurstTarget = 0;
-        this.burstCooldownTicks = 0;
-        this.currentState = GunState.IDLE;
-        this.ticksWaitingForBusyAction = 0;
+        resetGoalStates();
+        this.redrawCooldownTicks = 0;
 
-        if (operator != null) operator.aim(false);
+        if (this.operator != null) {
+            this.operator.aim(false);
+        }
     }
 
     @Override
     public void tick() {
-        if (!refreshGun()) {
-            if (currentState != GunState.IDLE) resetGoalStates();
+        if (!ensureGunDrawn()) {
+            if (this.currentState != GunState.IDLE) {
+                resetGoalStates();
+            }
+
             return;
         }
 
         if (this.attackDelay > 0) {
             this.attackDelay--;
 
-            if (this.target != null) this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
+            if (this.target != null) {
+                this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
+            }
+
             return;
         }
+
         this.target = this.mob.getTarget();
 
         if (this.target == null || !this.target.isAlive() || this.mob.level().isClientSide) {
-
-            if (currentState != GunState.IDLE) {
+            if (this.currentState != GunState.IDLE) {
                 resetGoalStates();
             }
 
@@ -147,14 +157,12 @@ public class GunAttack extends Goal {
 
         boolean canSeeTargetRoughly = this.mob.getSensing().hasLineOfSight(this.target);
         if (canSeeTargetRoughly) {
-            this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
+            //this.mob.getLookControl().setLookAt(this.target, 30F, 30F);
             this.mob.yBodyRot = this.mob.yHeadRot;
         }
 
-        boolean isDrawingTACZ = operator.getSynDrawCoolDown() > 0;
-        boolean isReloadingTACZ = operator.getSynReloadState().getStateType().isReloading();
-        boolean isBoltingTACZ = operator.getSynIsBolting();
-        boolean isBusyTACZ = isDrawingTACZ || isReloadingTACZ || isBoltingTACZ;
+        ShooterDataHolder data = shooterData();
+        boolean isBusyTACZ = data.reloadStateType.isReloading() || data.isBolting || operator().getSynDrawCoolDown() > 0;
 
         if (isBusyTACZ) {
             this.ticksWaitingForBusyAction++;
@@ -176,15 +184,9 @@ public class GunAttack extends Goal {
         boolean hasClearLoSNow = this.cachedHasLoS;
 
         switch (this.currentState) {
-            case IDLE:
-                handleIdleState(distanceSq, canSeeTargetRoughly, isBusyTACZ);
-                break;
-            case BURST_COOLDOWN:
-                handleBurstCooldownState(inShootRange, canSeeTargetRoughly, hasClearLoSNow);
-                break;
-            case BURST_FIRING:
-                handleBurstFiringState(distanceSq, canSeeTargetRoughly, hasClearLoSNow, isBusyTACZ);
-                break;
+            case IDLE -> handleIdleState(distanceSq, canSeeTargetRoughly, isBusyTACZ);
+            case BURST_COOLDOWN -> handleBurstCooldownState(inShootRange, canSeeTargetRoughly, hasClearLoSNow);
+            case BURST_FIRING -> handleBurstFiringState(distanceSq, canSeeTargetRoughly, hasClearLoSNow, isBusyTACZ);
         }
     }
 
@@ -197,10 +199,11 @@ public class GunAttack extends Goal {
     }
 
     private void handleIdleState(double distanceSq, boolean hasLoS, boolean isBusyTACZ) {
-        if (distanceSq > maxShootDistanceSqr || !hasLoS || isBusyTACZ) {
+        if (distanceSq > this.maxShootDistanceSqr || !hasLoS || isBusyTACZ) {
             return;
         }
-        if (operator.getSynShootCoolDown() <= 0) {
+
+        if (operator().getSynShootCoolDown() <= 0) {
             this.currentState = GunState.BURST_FIRING;
         }
     }
@@ -220,7 +223,7 @@ public class GunAttack extends Goal {
     }
 
     private void handleBurstFiringState(double distanceSq, boolean canSeeTargetRoughly, boolean hasClearLoSNow, boolean isBusyTACZ) {
-        boolean inShootRange = distanceSq <= maxShootDistanceSqr;
+        boolean inShootRange = distanceSq <= this.maxShootDistanceSqr;
 
         if (!inShootRange || !canSeeTargetRoughly || !hasClearLoSNow) {
             resetGoalStates();
@@ -229,7 +232,6 @@ public class GunAttack extends Goal {
         }
 
         if (isBusyTACZ) {
-            resetGoalStates();
             return;
         }
 
@@ -247,6 +249,7 @@ public class GunAttack extends Goal {
 
             return;
         }
+
         Vec3 eyePos = this.mob.getEyePosition();
         Vec3 targetCenter = this.target.position().add(0, this.target.getBbHeight() / 2.0, 0);
         Vec3 lookVec = targetCenter.subtract(eyePos).normalize();
@@ -268,30 +271,34 @@ public class GunAttack extends Goal {
         float finalPitch = GunSetup.GunUtils.calculateSpread(basePitch, distance, this.baseSpreadDegrees, this.spreadIncreasePerBlock, random);
         float finalYaw = GunSetup.GunUtils.calculateSpread(baseYaw, distance, this.baseSpreadDegrees, this.spreadIncreasePerBlock, random);
 
-        operator.aim(true);
-        ShootResult shootResult = operator.shoot(() -> finalPitch, () -> finalYaw);
+        operator().aim(true);
+        ShootResult shootResult = operator().shoot(() -> finalPitch, () -> finalYaw);
 
         switch (shootResult) {
-            case SUCCESS:
-                this.burstShotsFired++;
-                break;
-            case NO_AMMO:
-                operator.reload();
-                resetGoalStates();
-                break;
-            case NOT_DRAW:
-                operator.draw(() -> gunStack);
-                resetGoalStates();
-                break;
-            case NEED_BOLT:
-                operator.bolt();
-                resetGoalStates();
-                break;
-            case COOL_DOWN:
-                break;
-            default:
-                resetGoalStates();
-                break;
+            case SUCCESS -> this.burstShotsFired++;
+
+            case COOL_DOWN, IS_DRAWING, IS_RELOADING, IS_BOLTING, IS_SPRINTING, IS_MELEE, NETWORK_FAIL -> {
+                // no-op
+            }
+
+            case NOT_DRAW, UNKNOWN_FAIL -> ensureGunDrawn();
+
+            case NEED_BOLT -> operator().bolt();
+
+            case NO_AMMO -> {
+                operator().reload();
+
+                if (!shooterData().reloadStateType.isReloading()) {
+                    resetGoalStates();
+                    this.burstCooldownTicks = this.maxBurstCooldownTicks;
+                    this.currentState = GunState.BURST_COOLDOWN;
+                }
+            }
+
+            // Weapon unusable / shot canceled externally / overheating - queue reset
+            case NOT_GUN, ID_NOT_EXIST, FORGE_EVENT_CANCEL, OVERHEATED -> resetGoalStates();
+
+            default -> resetGoalStates();
         }
     }
 
@@ -311,13 +318,52 @@ public class GunAttack extends Goal {
     }
 
     private boolean refreshGun() {
-        ItemStack live = mob.getMainHandItem();
-        if (!ItemStack.isSameItemSameComponents(live, gunStack)) {
-            gunStack = live;
-            iGun = IGun.getIGunOrNull(gunStack);
+        ItemStack live = this.mob.getMainHandItem();
+        if (!ItemStack.isSameItemSameComponents(live, this.gunStack)) {
+            this.gunStack = live;
+            this.iGun = IGun.getIGunOrNull(this.gunStack);
         }
 
-        return iGun != null && gunStack.getItem() instanceof AbstractGunItem;
+        return this.iGun != null && this.gunStack.getItem() instanceof AbstractGunItem;
+    }
+
+    private boolean ensureGunDrawn() {
+        if (!refreshGun()) {
+            return false;
+        }
+
+        if (this.redrawCooldownTicks > 0) {
+            this.redrawCooldownTicks--;
+        }
+
+        ShooterDataHolder data = shooterData();
+        ResourceLocation liveGunId = this.iGun.getGunId(this.gunStack);
+
+        boolean alreadyDrawn = data.currentGunItem != null && liveGunId.equals(data.currentGunId) && !data.gunScriptFailed;
+        if (alreadyDrawn) {
+            return true;
+        }
+
+        if (this.redrawCooldownTicks > 0) {
+            return true;
+        }
+
+        operator().draw(() -> this.gunStack);
+        this.redrawCooldownTicks = REDRAW_COOLDOWN_TICKS;
+
+        operator().aim(true);
+        return true;
+    }
+
+    private IGunOperator operator() {
+        if (this.operator == null) {
+            this.operator = IGunOperator.fromLivingEntity(this.mob);
+        }
+        return this.operator;
+    }
+
+    private ShooterDataHolder shooterData() {
+        return operator().getDataHolder();
     }
 
     private enum GunState {

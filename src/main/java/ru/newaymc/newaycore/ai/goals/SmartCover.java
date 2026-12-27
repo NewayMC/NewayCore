@@ -116,6 +116,7 @@ public class SmartCover extends Goal {
         return shooter.distanceToSqr(cover.vec3()) <= REACHED_DISTANCE_SQR;
     }
 
+    @SuppressWarnings("deprecation")
     private List<Cover> findPossibleCovers() {
         Level world = shooter.level();
         BlockPos origin = shooter.blockPosition();
