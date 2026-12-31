@@ -1,14 +1,11 @@
 package ru.newaymc.newaycore.ai.entity;
 
 import lombok.Getter;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -24,6 +21,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -39,11 +37,14 @@ import ru.newaymc.newaycore.ai.utils.Order;
 import ru.newaymc.newaycore.ai.utils.TeamRole;
 
 import java.util.List;
-import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public abstract class AbstractShooter extends Monster {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/AbstractShooter");
     private static final boolean debug = false;
+
+    private static final double FREEZE_DISTANCE_SQR = 64.0 * 64.0;
+    private static final AtomicBoolean NO_TACZ_WARNED = new AtomicBoolean();
 
     @Getter
     private final Memory memory = new Memory(this);
@@ -74,7 +75,7 @@ public abstract class AbstractShooter extends Monster {
 
         if (this.getTarget() != null) {
             battle();
-        } else if (memory.getState() == State.BATTLE &&  this.getTarget() == null) {
+        } else if (memory.getState() == State.BATTLE && this.getTarget() == null) {
             alerted();
         }
 
@@ -87,7 +88,28 @@ public abstract class AbstractShooter extends Monster {
             }
         }
 
-        if (memory.getCommander() != null && !memory.getCommander().isAlive()) memory.setCurrentOrder(Order.RETREAT);
+        if (memory.getCommander() != null && !memory.getCommander().isAlive()) {
+            memory.setCommander(null);
+            memory.setCurrentOrder(Order.RETREAT);
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide) {
+            return;
+        }
+
+        Player nearest = this.level().getNearestPlayer(this, -1.0);
+        boolean far = (nearest == null) || this.distanceToSqr(nearest) > FREEZE_DISTANCE_SQR;
+        if (far != isNoAi()) {
+            setNoAi(far);
+        }
+
+        if (far && memory.getCurrentOrder() == Order.RETREAT) {
+            this.discard();
+        }
     }
 
     protected void battle() {
@@ -95,7 +117,6 @@ public abstract class AbstractShooter extends Monster {
         if (target == null) {
             return;
         }
-        //LOGGER.debug("State: BATTLE");
 
         memory.setState(State.BATTLE);
         memory.setTarget(target);
@@ -103,20 +124,19 @@ public abstract class AbstractShooter extends Monster {
 
         if (!memory.getTarget().isAlive()) {
             memory.setState(State.CALM);
+
+            calm();
         }
     }
 
     protected void alerted() {
         memory.setState(State.ALERTED);
-        //LOGGER.debug("State: ALERTED");
 
-        Vec3 currentPos = this.position();
         if (memory.getLastTargetPos() != null) {
             Vec3 targetPos = memory.getLastTargetPos();
-            nav.moveTo(targetPos.x(), targetPos.y(), targetPos.z(), 1.2);
-            if (this.distanceToSqr(targetPos) <= 1) {
+
+            if (nav.moveTo(targetPos.x(), targetPos.y(), targetPos.z(), 1.2)) {
                 memory.setLastTargetPos(null);
-                nav.moveTo(currentPos.x(), currentPos.y(), currentPos.z(), 1);
 
                 if (memory.getCommander() == null) {
                     memory.setAllowPatrol(true);
@@ -136,8 +156,6 @@ public abstract class AbstractShooter extends Monster {
     }
 
     protected void calm() {
-        //LOGGER.debug("State: CALM");
-
         memory.setTarget(null);
         memory.setAllowPatrol(false);
     }
@@ -159,20 +177,20 @@ public abstract class AbstractShooter extends Monster {
         for (AbstractShooter shooter : memory.getTeammates()) {
             if (shooter.getMemory().getRole() == TeamRole.COMMANDER) {
                 memory.setCommander(shooter);
-                shooter.getMemory().getSquadmates().add(this);
+                //shooter.getMemory().getSquadmates().add(this);
                 break;
             }
         }
     }
 
-    /**
+    /*
      * [WIP] Main logic method for squadron commander
-     */
+     *
     protected void commander() {
         if (memory.getRole() != TeamRole.COMMANDER) {
             return;
         }
-    }
+    }*/
 
     @SafeVarargs
     public final void setTargets(Class<? extends LivingEntity>... classes) {
@@ -188,8 +206,14 @@ public abstract class AbstractShooter extends Monster {
     @Override
     protected void registerGoals() {
         super.registerGoals();
-        this.goalSelector.addGoal(2, new SmartCover(this, this.position()));
-        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1.1, 20){
+        if (!ModList.get().isLoaded("tacz")) {
+            return;
+        }
+
+        this.goalSelector.addGoal(0, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10, 15));
+
+        this.goalSelector.addGoal(2, new SmartCover(this));
+        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1.1, 20) {
             @Override
             public boolean canUse() {
                 if (!memory.isAllowPatrol() || memory.getCurrentOrder() != Order.SEEK) {
@@ -206,8 +230,16 @@ public abstract class AbstractShooter extends Monster {
     @Override
     @SuppressWarnings("deprecation")
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_21434_, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_) {
+        if (!ModList.get().isLoaded("tacz")) {
+            if (NO_TACZ_WARNED.compareAndSet(false, true)) {
+                LOGGER.warn("TaCZ 1.2.0 is not installed - shooter AI is disabled");
+            }
+
+            this.discard();
+            return super.finalizeSpawn(p_21434_, p_21435_, p_21436_, p_21437_);
+        }
+
         GunSetup.setGun(this, equipGun());
-        this.goalSelector.addGoal(1, new GunAttack(this, 64, 1.4f, 0.012f, 3, 5, 10 , 15));
 
         if (memory.getRole() == TeamRole.COMMANDER) {
             AttributeModifier maxHealthM = new AttributeModifier(ResourceLocation.fromNamespaceAndPath(NewaycoreMod.MODID, "commander_health"), this.getMaxHealth() * 1.5f - this.getMaxHealth(), AttributeModifier.Operation.ADD_VALUE);
@@ -220,16 +252,6 @@ public abstract class AbstractShooter extends Monster {
     }
 
     @Override
-    protected @NotNull SoundEvent getHurtSound(DamageSource ds) {
-        return Objects.requireNonNull(BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse("entity.generic.death")));
-    }
-
-    @Override
-    protected @NotNull SoundEvent getDeathSound() {
-        return Objects.requireNonNull(BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse("entity.generic.hurt")));
-    }
-
-    @Override
     public @NotNull InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (!debug) {
             return super.mobInteract(player, hand);
@@ -238,25 +260,12 @@ public abstract class AbstractShooter extends Monster {
         if (!player.level().isClientSide()) {
             player.displayClientMessage(Component.literal(memory.toString()), false);
         }
+
         return InteractionResult.sidedSuccess(this.level().isClientSide());
     }
 
     @Override
     public boolean shouldDropLoot() {
-        return false;
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        if (distanceToClosestPlayer > 64) {
-            setNoAi(true);
-            if (memory.getCurrentOrder() == Order.RETREAT) {
-                this.discard();
-            }
-        } else {
-            setNoAi(false);
-        }
-
         return false;
     }
 }

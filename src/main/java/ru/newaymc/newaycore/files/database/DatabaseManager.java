@@ -60,7 +60,7 @@ public class DatabaseManager implements AutoCloseable {
         Path base = directory.resolve(name);
         boolean deleted = false;
         for (String ext : new String[]{".mv.db", ".trace.db", ".lock.db", ".pgp"}) {
-            Path file = Path.of(base.toString() + ext);
+            Path file = Path.of(base + ext);
             if (Files.deleteIfExists(file)) {
                 LOGGER.info("Deleted file: {}", file);
                 deleted = true;

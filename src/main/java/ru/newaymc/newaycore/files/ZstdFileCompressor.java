@@ -18,8 +18,9 @@ public class ZstdFileCompressor {
     private static final Logger LOGGER = LogManager.getLogger(NewaycoreMod.MODID + "/ZstdFileCompressor");
 
     private static final int MAGIC_NUMBER = 0x5A535444;
-
     private static final int MIN_COMPRESS_SIZE = 1024; // 1 KB
+    private static final long MAX_DECOMPRESSED_SIZE = (long) 1024 * 1024 * 1024;
+
     private final ZstdDictCompress compressDict;
     private final ZstdDictDecompress decompressDict;
     private final boolean useDictionary;
@@ -48,6 +49,7 @@ public class ZstdFileCompressor {
             this.compressDict = new ZstdDictCompress(dictionaryData, Zstd.defaultCompressionLevel());
             this.decompressDict = new ZstdDictDecompress(dictionaryData);
             this.useDictionary = true;
+
         } else {
             this.compressDict = null;
             this.decompressDict = null;
@@ -59,8 +61,6 @@ public class ZstdFileCompressor {
         zstdCompressDir = new File(baseDir + "/zstd/compress/");
         zstdDecompressDir = new File(baseDir + "/zstd/decompress/");
 
-
-        LOGGER.info("Preparing ZSTD directories");
         zstdCompressDir.mkdirs();
         zstdDecompressDir.mkdirs();
     }
@@ -80,30 +80,23 @@ public class ZstdFileCompressor {
         }
 
         if (inputFile.length() < MIN_COMPRESS_SIZE) {
-            LOGGER.debug("File too small (" + inputFile.length() + " bytes), copying uncompressed: " + inputFile.getName());
+            LOGGER.debug("File too small ({} bytes), copying uncompressed: {}", inputFile.length(), inputFile.getName());
             Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
 
-            if (deleteOriginal) {
-                if (inputFile.delete()) {
-                    LOGGER.debug("Deleted original file: " + inputFile.getName());
-                } else {
-                    LOGGER.warn("Failed to delete original file: " + inputFile.getName());
-                }
+            if (deleteOriginal && !inputFile.delete()) {
+                LOGGER.warn("Failed to delete original file: " + inputFile.getName());
             }
+
             return;
         }
 
-        LOGGER.debug("Compressing: " + inputFile.getName() + " -> " + outputFile.getName());
+        LOGGER.debug("Compressing: {} -> {}", inputFile.getName(), outputFile.getName());
 
         byte[] data = Files.readAllBytes(inputFile.toPath());
         compressToFile(data, outputFile);
 
-        if (deleteOriginal) {
-            if (inputFile.delete()) {
-                LOGGER.info("Deleted original file: " + inputFile.getName());
-            } else {
-                LOGGER.warn("Failed to delete original file: " + inputFile.getName());
-            }
+        if (deleteOriginal && !inputFile.delete()) {
+            LOGGER.warn("Failed to delete original file: " + inputFile.getName());
         }
     }
 
@@ -120,13 +113,12 @@ public class ZstdFileCompressor {
 
         byte[] data = decompressFromFile(inputFile);
         Files.write(outputFile.toPath(), data);
-        LOGGER.debug("Decompressed file saved: " + outputFile.getAbsolutePath());
     }
 
     // ======================== BATCH OPERATIONS ========================
 
     @Deprecated(forRemoval = true)
-    public void compressFolder(File folder, boolean recursive, boolean deleteOriginal) throws IOException {
+    public void compressFolder(File folder, boolean recursive, boolean deleteOriginal) {
         if (!folder.isDirectory()) {
             throw new IllegalArgumentException("Not a folder: " + folder.getAbsolutePath());
         }
@@ -151,12 +143,13 @@ public class ZstdFileCompressor {
                     LOGGER.warn("Failed to compress: " + file.getName() + " - " + e.getMessage());
                     failed++;
                 }
+
             } else if (recursive && file.isDirectory()) {
                 compressFolder(file, true, deleteOriginal);
             }
         }
 
-        LOGGER.info("Folder compression complete. Compressed: " + compressed + ", Deleted: " + deleted + ", Failed: " + failed);
+        LOGGER.info("Folder compression complete. Compressed: {}, Deleted: {}, Failed: {}", compressed, deleted, failed);
     }
 
     public void compressFolderStreaming(File folder, boolean recursive, int bufferSize, boolean deleteOriginal) throws IOException {
@@ -164,7 +157,7 @@ public class ZstdFileCompressor {
             throw new IllegalArgumentException("Not a folder: " + folder.getAbsolutePath());
         }
 
-        LOGGER.debug("Streaming compression of folder: " + folder.getAbsolutePath());
+        LOGGER.debug("Streaming compression of folder: {}", folder.getAbsolutePath());
 
         File[] files = folder.listFiles();
         if (files == null) return;
@@ -180,7 +173,7 @@ public class ZstdFileCompressor {
                     if (file.length() < MIN_COMPRESS_SIZE) {
                         File outputFile = new File(file.getAbsolutePath() + ".zst");
                         Files.copy(file.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                        LOGGER.debug("Copied small file: " + file.getName() + " (" + file.length() + " bytes)");
+                        LOGGER.debug("Copied small file: {} ({} bytes)", file.getName(), file.length());
                         skipped++;
 
                         if (deleteOriginal) {
@@ -197,18 +190,16 @@ public class ZstdFileCompressor {
                         }
                     }
                 } catch (Exception e) {
-                    LOGGER.warn("Failed to compress: " + file.getName() + " - " + e.getMessage());
+                    LOGGER.warn("Failed to compress: {} - {} ", file.getName(), e.getMessage());
                     failed++;
                 }
+
             } else if (recursive && file.isDirectory()) {
                 compressFolderStreaming(file, true, bufferSize, deleteOriginal);
             }
         }
 
-        LOGGER.info("Folder compression complete. Compressed: " + compressed +
-                ", Skipped (small): " + skipped +
-                ", Deleted: " + deleted +
-                ", Failed: " + failed);
+        LOGGER.debug("Folder compression complete. Compressed: {}, Skipped (small): {}, Deleted: {}, Failed: {}", compressed, skipped, deleted, failed);
     }
 
     public void decompressFolder(File folder, boolean deleteAfterDecompress) throws IOException {
@@ -227,15 +218,11 @@ public class ZstdFileCompressor {
                     outputPath = outputPath.substring(0, outputPath.length() - 4);
                     decompressToFile(file, new File(outputPath));
 
-                    if (deleteAfterDecompress) {
-                        if (file.delete()) {
-                            LOGGER.debug("Deleted: " + file.getAbsolutePath());
-                        } else {
-                            LOGGER.warn("Failed to delete: " + file.getAbsolutePath());
-                        }
+                    if (deleteAfterDecompress && !file.delete()) {
+                        LOGGER.warn("Failed to delete: {}", file.getAbsolutePath());
                     }
                 } catch (IOException e) {
-                    LOGGER.error("Error decompressing: " + file.getAbsolutePath(), e);
+                    LOGGER.error("Error decompressing: {}", file.getAbsolutePath(), e);
                     throw e;
                 }
             }
@@ -249,7 +236,7 @@ public class ZstdFileCompressor {
             throw new IllegalArgumentException("At least one sample is required for training");
         }
 
-        LOGGER.info("Training dictionary of " + dictionarySize + " bytes on " + sampleData.size() + " samples");
+        LOGGER.info("Training dictionary of {} bytes on {} samples", dictionarySize, sampleData.size());
 
         ZstdDictTrainer trainer = new ZstdDictTrainer(dictionarySize, 0);
         for (byte[] sample : sampleData) {
@@ -259,11 +246,11 @@ public class ZstdFileCompressor {
         }
 
         byte[] dictionary = trainer.trainSamples();
-        LOGGER.info("Dictionary trained successfully. Size: " + dictionary.length + " bytes");
+        LOGGER.info("Dictionary trained successfully. Size: {} bytes", dictionary.length);
         return dictionary;
     }
 
-    public static byte[] trainDictionaryFromFolder(File folder, int dictionarySize) throws IOException {
+    public static byte[] trainDictionaryFromFolder(File folder, int dictionarySize) {
         if (!folder.isDirectory()) {
             throw new IllegalArgumentException("Not a folder: " + folder.getAbsolutePath());
         }
@@ -284,8 +271,9 @@ public class ZstdFileCompressor {
                     byte[] sample = Zstd.decompress(compressedData, decompressedSize);
                     samples.add(sample);
                 }
+
             } catch (Exception e) {
-                LOGGER.warn("Failed to read sample file: " + file.getName() + " - " + e.getMessage());
+                LOGGER.warn("Failed to read sample file: {} - {}", file.getName(), e.getMessage());
             }
         }
 
@@ -305,12 +293,10 @@ public class ZstdFileCompressor {
         }
 
         if (data.length < MIN_COMPRESS_SIZE) {
-            LOGGER.debug("File too small (" + data.length + " bytes), saving uncompressed: " + outputFile.getName());
+            LOGGER.debug("File too small ({} bytes), saving uncompressed: {}", data.length, outputFile.getName());
             Files.write(outputFile.toPath(), data);
             return;
         }
-
-        LOGGER.debug("Compressing " + data.length + " bytes to: " + outputFile.getAbsolutePath());
 
         byte[] compressedData;
         long startTime = System.nanoTime();
@@ -330,14 +316,13 @@ public class ZstdFileCompressor {
             dos.writeInt(data.length);
             dos.write(compressedData);
         }
-
-        LOGGER.debug("Saved: " + outputFile.getName() + " (" + compressedData.length + " bytes)");
     }
 
     private void compressFileStreaming(File inputFile, File outputFile, int bufferSize, boolean deleteOriginal) throws IOException {
         if (!inputFile.exists()) {
             throw new FileNotFoundException("File not found: " + inputFile.getAbsolutePath());
         }
+
         if (inputFile.isDirectory()) {
             throw new IllegalArgumentException("Input is a directory, not a file: " + inputFile.getAbsolutePath());
         }
@@ -349,9 +334,7 @@ public class ZstdFileCompressor {
         if (inputFile.length() < MIN_COMPRESS_SIZE) {
             LOGGER.info("File too small ({} bytes), copying uncompressed: {}", inputFile.length(), inputFile.getName());
             Files.copy(inputFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            if (deleteOriginal && inputFile.delete()) {
-                LOGGER.debug("Deleted original file: {}", inputFile.getName());
-            }
+
             return;
         }
 
@@ -395,46 +378,42 @@ public class ZstdFileCompressor {
             throw new FileNotFoundException("File not found: " + inputFile.getAbsolutePath());
         }
 
+        if (inputFile.length() < 4) {
+            return Files.readAllBytes(inputFile.toPath());
+        }
+
         try (DataInputStream dis = new DataInputStream(new FileInputStream(inputFile))) {
             int magic = dis.readInt();
-
             if (magic != MAGIC_NUMBER) {
-                LOGGER.info("File is uncompressed, reading directly: " + inputFile.getName());
-
-                try (FileInputStream fis = new FileInputStream(inputFile)) {
-                    return fis.readAllBytes();
-                }
+                dis.close();
+                return Files.readAllBytes(inputFile.toPath());
             }
 
-            int decompressedSize = dis.readInt();
-            if (decompressedSize <= 0) {
-                throw new IllegalArgumentException("Invalid decompressed size: " + decompressedSize);
+            long decompressedSize = Integer.toUnsignedLong(dis.readInt());
+            if (decompressedSize <= 0 || decompressedSize > MAX_DECOMPRESSED_SIZE) {
+                throw new IOException("Invalid decompressed size: " + decompressedSize + " in " + inputFile);
             }
 
-            LOGGER.info("Decompressing: " + inputFile.getName());
+            long payloadLen = inputFile.length() - 8;
+            if (payloadLen <= 0 || payloadLen > Integer.MAX_VALUE) {
+                throw new IOException("Invalid compressed payload length: " + payloadLen);
+            }
+
+            LOGGER.debug("Decompressing: {}", inputFile.getName());
             long startTime = System.nanoTime();
 
-            byte[] compressedData = new byte[(int) (inputFile.length() - 8)];
-            int readBytes = dis.read(compressedData);
-            if (readBytes != compressedData.length) {
-                throw new IOException("Failed to read entire compressed file");
-            }
+            byte[] compressedData = new byte[(int) payloadLen];
+            dis.readFully(compressedData);
+            byte[] out = useDictionary ? Zstd.decompress(compressedData, decompressDict, (int) decompressedSize) : Zstd.decompress(compressedData, (int) decompressedSize);
 
-            byte[] decompressedData;
-            if (useDictionary) {
-                decompressedData = Zstd.decompress(compressedData, decompressDict, decompressedSize);
-            } else {
-                decompressedData = Zstd.decompress(compressedData, decompressedSize);
-            }
-
-            if (decompressedData.length != decompressedSize) {
-                throw new IOException("Decompressed size mismatch: " + decompressedData.length + " != " + decompressedSize);
+            if (out.length != decompressedSize) {
+                throw new IOException("Decompressed size mismatch: " + out.length + " != " + decompressedSize);
             }
 
             long duration = (System.nanoTime() - startTime) / 1_000_000;
-            LOGGER.debug("Decompressed " + decompressedData.length + " bytes in " + duration + " ms");
+            LOGGER.debug("Decompressed {} bytes in {} ms", out.length, duration);
 
-            return decompressedData;
+            return out;
         }
     }
 }

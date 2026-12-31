@@ -18,16 +18,16 @@ public class DatabaseConfig {
         this.password = builder.password;
     }
 
+    public static Builder builder(String name) {
+        return new Builder(name);
+    }
+
     /**
      * JDBC URL: jdbc:h2:file:PATH/NAME;AUTO_SERVER=TRUE
      */
     public String getJdbcUrl() {
         Path file = directory.resolve(name);
         return "jdbc:h2:file:" + file.toAbsolutePath() + ";AUTO_SERVER=TRUE;MODE=MySQL";
-    }
-
-    public static Builder builder(String name) {
-        return new Builder(name);
     }
 
     public static class Builder {

@@ -1,11 +1,8 @@
 package ru.newaymc.newaycore;
 
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLPaths;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -24,22 +21,11 @@ public class NewaycoreMod {
     public NewaycoreMod(IEventBus modEventBus) {
         prepareModDirectories();
 
-        //NeoForge.EVENT_BUS.register(this);
         ModEntities.REGISTRY.register(modEventBus);
     }
 
     private void prepareModDirectories() {
         ZstdFileCompressor.prepareDirectory(MOD_DIR);
         new File(MOD_DIR + "/saves/data/").mkdirs();
-    }
-
-    @EventBusSubscriber
-    public static class ModEvents {
-
-        // For some tests btw
-        @SubscribeEvent
-        public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-
-        }
     }
 }

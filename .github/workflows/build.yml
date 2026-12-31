@@ -2,7 +2,7 @@ name: Build & Deploy
 
 on:
   push:
-    branches: [core]
+    branches: ["core"]
 
 permissions:
   contents: write

@@ -91,7 +91,7 @@ repositories {
 }
 
 dependencies {
-    implementation "curse.maven:tacz-1028108:9623169"
+    compileOnly("curse.maven:tacz-1028108:9623169")
 
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
@@ -102,7 +102,7 @@ dependencies {
     additionalRuntimeClasspath('com.github.luben:zstd-jni:1.6.0-1')
     jarJar(implementation('com.github.luben:zstd-jni')) {
         version {
-            prefer '1.6.0-1' // 1.5.7-15
+            prefer '1.6.0-1'
         }
     }
 
@@ -111,6 +111,12 @@ dependencies {
     jarJar(implementation('com.h2database:h2')) {
         version {
             prefer '2.2.224'
+        }
+    }
+
+    jarJar(implementation('com.zaxxer:HikariCP:5.1.0')) {
+        version {
+            prefer '5.1.0'
         }
     }
 }
@@ -127,7 +133,6 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             mod_license            : modLicense,
             mod_version            : modVersion,
             mod_author             : modAuthor,
-            mod_description        : modDescription,
             taczVersion            : taczVersion
     ]
     inputs.properties replaceProperties

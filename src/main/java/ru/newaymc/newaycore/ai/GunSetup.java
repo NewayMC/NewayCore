@@ -47,7 +47,7 @@ public class GunSetup {
         });
 
         iGun.setMaxDummyAmmoAmount(gunStack, Integer.MAX_VALUE);
-        iGun.setDummyAmmoAmount(gunStack, 9999);
+        iGun.setDummyAmmoAmount(gunStack, Integer.MAX_VALUE);
 
         entity.setItemInHand(InteractionHand.MAIN_HAND, gunStack);
     }
