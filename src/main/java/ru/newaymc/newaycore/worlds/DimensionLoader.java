@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.parsing.packrat.Atom;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
@@ -26,6 +27,8 @@ import ru.newaymc.newaycore.worlds.build.WorldTemplate;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -38,6 +41,8 @@ public class DimensionLoader {
     private static File currentWorld;
     private static MinecraftServer SERVER;
 
+    private static final List<ResourceLocation> FOR_DELETE = new ArrayList<>();
+
     @SubscribeEvent
     public static void onServerStartup(ServerStartedEvent event) {
         SERVER = event.getServer();
@@ -47,6 +52,8 @@ public class DimensionLoader {
     @SubscribeEvent
     public static void onServerShutdown(ServerStoppedEvent event) {
         SERVER = null;
+
+        delete();
     }
 
     public static void teleportToWorld(Player player, Vec3 pos, ResourceLocation target, boolean autoLoad) {
@@ -111,6 +118,9 @@ public class DimensionLoader {
         });
     }
 
+    /**
+     * Required: {@code archiveDimension(...)}
+     */
     public static boolean loadDimension(ResourceLocation dimension) {
         ExecutorService executorService = Util.ioPool();
 
@@ -164,5 +174,54 @@ public class DimensionLoader {
         });
 
         return executeResult.get();
+    }
+
+    public static boolean copyDimension(ResourceLocation from, ResourceLocation to) {
+        AtomicBoolean executeResult = new AtomicBoolean(false);
+        Util.ioPool().execute(() -> {
+            File fromDir = new File(currentWorld.getPath() + "/dimensions/" + from.getNamespace() + "/" + from.getPath());
+            File toDir = new File(currentWorld.getPath() + "/dimensions/" + to.getNamespace() + "/" + to.getPath());
+
+            try {
+                LOGGER.debug("Copying dimension from {} to {}", from, to);
+                FileUtils.copyDirectory(fromDir, toDir);
+
+                executeResult.set(true);
+            } catch (IOException e) {
+                LOGGER.error("Error while copying dimension from {} to {}", from, to, e);
+                executeResult.set(false);
+            }
+        });
+
+        return executeResult.get();
+    }
+
+    public static void markForDelete(ResourceLocation dimension) {
+        LOGGER.warn("Dimension {} marked for deletion", dimension);
+        FOR_DELETE.add(dimension);
+    }
+
+    public static void unmarkForDelete(ResourceLocation dimension) {
+        LOGGER.warn("Dimension {} is no longer marked for deletion", dimension);
+        FOR_DELETE.remove(dimension);
+    }
+
+    private static void delete() {
+        if (FOR_DELETE.isEmpty()) {
+            return;
+        }
+
+        Util.ioPool().execute(() -> {
+            for (ResourceLocation dimension : FOR_DELETE) {
+                try {
+                    LOGGER.warn("Dimension data {} has been deleted", dimension);
+
+                    File dimensionDir = new File(currentWorld.getPath() + "/dimensions/" + dimension.getNamespace() + "/" + dimension.getPath());
+                    FileUtils.deleteDirectory(dimensionDir);
+                } catch (IOException e) {
+                    LOGGER.error("Error while deleting dimension {}", dimension, e);
+                }
+            }
+        });
     }
 }
