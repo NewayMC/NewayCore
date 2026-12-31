@@ -2,11 +2,13 @@ package ru.newaymc.newaycore.register;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.MessageArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
@@ -37,11 +39,19 @@ public class ModCommand {
 
         dispatcher.register(Commands.literal("newaycore").requires(s -> s.hasPermission(4))
                 .then(Commands.literal("world")
-                        .then(Commands.literal("prepare").then(Commands.argument("worldId", ResourceLocationArgument.id()).executes(ModCommand.WorldArgs::prepare)))
-                        .then(Commands.literal("load").then(Commands.argument("worldId", ResourceLocationArgument.id()).executes(ModCommand.WorldArgs::load)))
+                        .then(Commands.literal("prepare")
+                                .then(Commands.argument("worldId", ResourceLocationArgument.id())
+                                        .executes(ModCommand.WorldArgs::prepare)))
+
+                        .then(Commands.literal("load")
+                                .then(Commands.argument("worldId", ResourceLocationArgument.id())
+                                        .executes(ModCommand.WorldArgs::load)))
+
                         .then(Commands.literal("teleport").then(Commands.argument("autoLoad", BoolArgumentType.bool())
-                                .then(Commands.argument("coordinates", BlockPosArgument.blockPos()).then(Commands.argument("worldId", ResourceLocationArgument.id())
-                                        .executes(ModCommand.WorldArgs::teleport))))))
+                                .then(Commands.argument("coordinates", BlockPosArgument.blockPos())
+                                        .then(Commands.argument("worldId", ResourceLocationArgument.id())
+                                                .executes(ModCommand.WorldArgs::teleport))))))
+
                 .then(Commands.literal("ai").then(Commands.literal("squad").executes(ModCommand.AiArgs::spawnSquad)))
         );
     }
