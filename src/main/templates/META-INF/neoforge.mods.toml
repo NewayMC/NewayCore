@@ -10,7 +10,9 @@ displayName = "${mod_name}"
 displayURL="https://github.com/NewayMC/NewayCore"
 logoFile="logo.png"
 authors = "${mod_author}"
-description = "${mod_description}"
+description = '''
+
+'''
 
 [[dependencies."${mod_id}"]]
 modId = "neoforge"
